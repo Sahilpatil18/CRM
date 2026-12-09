@@ -1,0 +1,555 @@
+
+.lead-detail-container {
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+
+.lead-detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.lead-detail-header h1 {
+  color: var(--text);
+}
+
+.lead-info-section,
+.lead-notes-section,
+.lead-activity-section {
+  background-color: var(--surface);
+  color: var(--text);
+  padding: 24px;
+  margin-bottom: 20px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.lead-info-section h2,
+.lead-notes-section h2,
+.lead-activity-section h2 {
+  color: var(--text);
+}
+
+.lead-info-section p {
+  color: var(--text-secondary);
+}
+
+.edit-btn {
+  padding: 9px 22px;
+  background-color: var(--primary);
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.edit-btn:hover {
+  background-color: var(--primary-hover);
+}
+
+
+.lead-info-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  margin-top: 30px;
+}
+
+.lead-info-grid label,
+.lost-reason label {
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.lead-info-grid p,
+.lost-reason p {
+  color: var(--text);
+  margin-top: 6px;
+  font-size: 15px;
+}
+
+.lead-info-grid a {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.lead-info-grid a:hover {
+  text-decoration: underline;
+}
+
+.stage-badge {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 10px;
+}
+
+.stage-qualified {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.lost-reason {
+  margin-top: 24px;
+}
+
+@media (max-width: 768px) {
+  .lead-info-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .lead-info-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+.stage-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.stage-control select {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.stage-new {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.stage-contacted {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.stage-qualified {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.stage-proposal {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.stage-won {
+  background: #bbf7d0;
+  color: #14532d;
+}
+
+.stage-lost {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+
+.lead-info-grid input {
+  width: 100%;
+  padding: 10px;
+  margin-top: 8px;
+  border: 1px solid #ccc;
+  border-radius: 5px;
+  box-sizing: border-box;
+}
+
+.edit-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.save-btn,
+.cancel-btn {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.save-btn {
+  background-color: #2563eb;
+  color: white;
+}
+
+.cancel-btn {
+  background-color: #e5e7eb;
+  color: #333;
+}
+
+.note-item button {
+  margin-right: 10px;
+  margin-top: 10px;
+  padding: 6px 14px;
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+.note-item button:last-child {
+  margin-right: 0;
+}
+
+.note-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.note-item p {
+  margin: 0;
+}
+
+.note-item small {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.note-item button {
+  display: inline-block;
+  margin-right: 10px;
+  padding: 6px 14px;
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+/* Notes layout */
+.note-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.note-item p {
+  margin: 0;
+}
+
+.note-item small {
+  display: block;
+}
+
+/* Edit and Delete buttons side by side */
+.note-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.note-actions button {
+  padding: 6px 14px;
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+/* Space between textarea and Add Note button */
+.add-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.add-note textarea {
+  width: 350px;
+  height: 40px;
+  min-height: 40px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  resize: none;
+  box-sizing: border-box;
+}
+
+.add-note button {
+  padding: 10px 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Space between Add Note section and saved notes */
+.add-note {
+  margin-bottom: 20px;
+}
+
+/* Space between individual notes */
+.notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Each note layout */
+.note-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Note text */
+.note-item p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* Note date */
+.note-item small {
+  display: block;
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+/* Edit and Delete buttons */
+.note-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.add-note button {
+  margin-top: 0;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+
+/* Activity Timeline */
+
+.activity-timeline {
+  display: flex;
+  flex-direction: column;
+  margin-top: 24px;
+  padding-left: 10px;
+}
+
+.activity-item {
+  display: flex;
+  gap: 16px;
+  position: relative;
+  padding-bottom: 28px;
+}
+
+/* Timeline vertical line */
+.activity-item:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 16px;
+  width: 2px;
+  height: calc(100% - 16px);
+  background-color: var(--border);
+}
+
+/* Timeline circle */
+.activity-marker {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  border-radius: 50%;
+  background-color: var(--primary);
+  border: 3px solid var(--surface);
+  outline: 2px solid var(--primary);
+  z-index: 1;
+}
+
+/* Activity details */
+.activity-content {
+  flex: 1;
+}
+
+.activity-content h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.activity-content p {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.activity-content small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.no-activity {
+  margin-top: 20px;
+  color: var(--text-secondary);
+}
+
+
+/* =================================
+   LEAD DETAIL - DARK THEME
+================================= */
+
+[data-theme="dark"] .lead-detail-container {
+  background: #303747;
+  color: #f1f3f8;
+}
+
+[data-theme="dark"] .lead-info-section,
+[data-theme="dark"] .lead-notes-section,
+[data-theme="dark"] .lead-activity-section {
+  background: #3b4557;
+  border: 1px solid #566176;
+  color: #f1f3f8;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+[data-theme="dark"] .lead-detail-header h1,
+[data-theme="dark"] .lead-info-section h2,
+[data-theme="dark"] .lead-notes-section h2,
+[data-theme="dark"] .lead-activity-section h2,
+[data-theme="dark"] .activity-content h3 {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .lead-info-grid label,
+[data-theme="dark"] .lost-reason label {
+  color: #c5cede;
+}
+
+[data-theme="dark"] .lead-info-grid p,
+[data-theme="dark"] .lost-reason p,
+[data-theme="dark"] .activity-content p {
+  color: #e0e5ed;
+}
+
+/* Input fields */
+[data-theme="dark"] .lead-info-grid input,
+[data-theme="dark"] .add-note textarea,
+[data-theme="dark"] .stage-control select {
+  background: #303747;
+  color: #f8fafc;
+  border: 1px solid #647087;
+}
+
+[data-theme="dark"] .lead-info-grid input:focus,
+[data-theme="dark"] .add-note textarea:focus,
+[data-theme="dark"] .stage-control select:focus {
+  outline: 2px solid #aaa4ee;
+  outline-offset: 1px;
+}
+
+[data-theme="dark"] .add-note textarea::placeholder {
+  color: #aab2c5;
+}
+
+/* Stage badges */
+[data-theme="dark"] .stage-new {
+  background: #344b70;
+  color: #bfdbfe;
+}
+
+[data-theme="dark"] .stage-contacted {
+  background: #66502f;
+  color: #fde68a;
+}
+
+[data-theme="dark"] .stage-qualified {
+  background: #285442;
+  color: #bbf7d0;
+}
+
+[data-theme="dark"] .stage-proposal {
+  background: #514477;
+  color: #ddd6fe;
+}
+
+[data-theme="dark"] .stage-won {
+  background: #285442;
+  color: #bbf7d0;
+}
+
+[data-theme="dark"] .stage-lost {
+  background: #713e48;
+  color: #fecaca;
+}
+
+/* Save and Cancel buttons */
+[data-theme="dark"] .save-btn {
+  background: #7770c5;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .save-btn:hover {
+  background: #8982df;
+}
+
+[data-theme="dark"] .cancel-btn {
+  background: #566176;
+  color: #ffffff;
+}
+
+/* Notes */
+[data-theme="dark"] .note-item {
+  border-bottom-color: #566176;
+}
+
+[data-theme="dark"] .note-item p {
+  color: #f1f3f8;
+}
+
+[data-theme="dark"] .note-item small {
+  color: #c5cede;
+}
+
+[data-theme="dark"] .note-actions button {
+  background: #566176;
+  color: #ffffff;
+  border: 1px solid #647087;
+}
+
+[data-theme="dark"] .note-actions button:hover {
+  background: #7770c5;
+}
+
+/* Add Note button */
+[data-theme="dark"] .add-note button {
+  background: #7770c5;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+}
+
+[data-theme="dark"] .add-note button:hover {
+  background: #8982df;
+}
+
+/* Activity timeline */
+[data-theme="dark"] .activity-item:not(:last-child)::before {
+  background: #647087;
+}
+
+[data-theme="dark"] .activity-marker {
+  background: #aaa4ee;
+  border-color: #3b4557;
+  outline-color: #aaa4ee;
+}
+
+[data-theme="dark"] .activity-content small {
+  color: #c5cede;
+}
