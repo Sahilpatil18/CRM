@@ -1,0 +1,71 @@
+import React from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import ToastContainer from './components/Toast';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { LeadsProvider } from './context/LeadsContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { ToastProvider } from './context/ToastContext';
+import DashboardLayout from './layouts/DashboardLayout';
+import AddEditLead from './pages/AddEditLead';
+import Dashboard from './pages/Dashboard';
+import LeadsList from './pages/LeadsList';
+import Login from './pages/Login';
+import Settings from './pages/Settings';
+
+function ProtectedRoute({ children }) {
+  const { isAuthenticated } = useAuth();
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+}
+
+function AppRoutes() {
+  const { isAuthenticated } = useAuth();
+
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+
+      <Route
+        element={
+          <ProtectedRoute>
+            <DashboardLayout />
+          </ProtectedRoute>
+        }
+      >
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/leads" element={<LeadsList />} />
+        <Route path="/leads/new" element={<AddEditLead />} />
+        <Route path="/leads/edit/:id" element={<AddEditLead />} />
+        <Route path="/settings" element={<Settings />} />
+      </Route>
+
+      <Route
+        path="/"
+        element={<Navigate to={isAuthenticated ? '/leads' : '/login'} replace />}
+      />
+      <Route
+        path="*"
+        element={<Navigate to={isAuthenticated ? '/leads' : '/login'} replace />}
+      />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AuthProvider>
+        <LeadsProvider>
+          <ToastProvider>
+            <BrowserRouter>
+              <AppRoutes />
+              <ToastContainer />
+            </BrowserRouter>
+          </ToastProvider>
+        </LeadsProvider>
+      </AuthProvider>
+    </ThemeProvider>
+  );
+}

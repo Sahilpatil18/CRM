@@ -1,0 +1,178 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light dark;
+
+  --color-primary: #4f83cc;
+  --color-primary-hover: #3e6fb5;
+  --color-secondary: #eaf3fc;
+  --color-bg: #f8fafd;
+  --color-card: #ffffff;
+  --color-muted-surface: #f1f5fa;
+  --color-surface-hover: #f4f8fd;
+  --color-text: #263445;
+  --color-text-secondary: #526377;
+  --color-text-muted: #76879c;
+  --color-accent: #48b8a5;
+  --color-accent-soft: #e7f7f4;
+  --color-border: #e5eaf0;
+  --color-border-strong: #cfd9e4;
+
+  --shadow-card: 0 1px 3px rgba(38, 52, 69, 0.04), 0 6px 18px rgba(79, 131, 204, 0.06);
+  --shadow-card-hover: 0 4px 12px rgba(38, 52, 69, 0.06), 0 12px 26px rgba(79, 131, 204, 0.11);
+  --shadow-soft: 0 2px 8px rgba(38, 52, 69, 0.05);
+  --shadow-modal: 0 20px 50px rgba(38, 52, 69, 0.16);
+
+  --scrollbar-track: #eef3f9;
+  --scrollbar-thumb: #c4d1e0;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-primary: #6b9ce2;
+  --color-primary-hover: #7eaded;
+  --color-secondary: rgba(107, 156, 226, 0.16);
+  --color-bg: #1e2734;
+  --color-card: #253040;
+  --color-muted-surface: #2c394b;
+  --color-surface-hover: #303f54;
+  --color-text: #e7eef7;
+  --color-text-secondary: #b4c2d4;
+  --color-text-muted: #889ab0;
+  --color-accent: #56c4b1;
+  --color-accent-soft: rgba(86, 196, 177, 0.16);
+  --color-border: #35455b;
+  --color-border-strong: #465973;
+
+  --shadow-card: 0 2px 8px rgba(15, 23, 34, 0.22), 0 8px 24px rgba(15, 23, 34, 0.18);
+  --shadow-card-hover: 0 6px 16px rgba(15, 23, 34, 0.28), 0 14px 30px rgba(15, 23, 34, 0.24);
+  --shadow-soft: 0 2px 10px rgba(15, 23, 34, 0.24);
+  --shadow-modal: 0 24px 54px rgba(12, 18, 28, 0.45);
+
+  --scrollbar-track: #222d3c;
+  --scrollbar-thumb: #455872;
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    accent-color: var(--color-primary);
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    transition: background-color 260ms ease, color 260ms ease;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    transition: background-color 260ms ease, color 260ms ease;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    transition-property: background-color, border-color, color, box-shadow, transform, opacity;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* Native <dialog> modal polish + scroll containment */
+dialog:modal {
+  overscroll-behavior: contain;
+  background: transparent;
+  border: none;
+  padding: 0;
+  max-width: min(94vw, 42rem);
+  width: 100%;
+  margin: auto;
+  color: var(--color-text);
+}
+
+dialog::backdrop {
+  background: rgba(30, 41, 59, 0.42);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  animation: backdropFade 200ms ease forwards;
+}
+
+dialog[open] > .dialog-panel {
+  animation: dialogPop 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes backdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialogPop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Theme-aware smooth surface utility */
+.theme-transition {
+  transition: background-color 260ms ease, border-color 260ms ease, color 260ms ease, box-shadow 260ms ease;
+}
+
+/* Subtle interactive button press */
+.btn-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Responsive table wrapper with container queries */
+.leads-table-container {
+  container-type: inline-size;
+}
+
+@supports not (scrollbar-color: auto) {
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
