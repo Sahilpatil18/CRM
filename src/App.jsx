@@ -3,13 +3,17 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import ToastContainer from './components/Toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LeadsProvider } from './context/LeadsContext';
+import { NotesProvider } from './context/NotesContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import DashboardLayout from './layouts/DashboardLayout';
 import AddEditLead from './pages/AddEditLead';
 import Dashboard from './pages/Dashboard';
+import FollowUps from './pages/FollowUps';
+import LeadDetails from './pages/LeadDetails';
 import LeadsList from './pages/LeadsList';
 import Login from './pages/Login';
+import Notes from './pages/Notes';
 import Settings from './pages/Settings';
 
 function ProtectedRoute({ children }) {
@@ -38,6 +42,9 @@ function AppRoutes() {
         <Route path="/leads" element={<LeadsList />} />
         <Route path="/leads/new" element={<AddEditLead />} />
         <Route path="/leads/edit/:id" element={<AddEditLead />} />
+        <Route path="/leads/:id" element={<LeadDetails />} />
+        <Route path="/notes" element={<Notes />} />
+        <Route path="/follow-ups" element={<FollowUps />} />
         <Route path="/settings" element={<Settings />} />
       </Route>
 
@@ -58,12 +65,14 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <LeadsProvider>
-          <ToastProvider>
-            <BrowserRouter>
-              <AppRoutes />
-              <ToastContainer />
-            </BrowserRouter>
-          </ToastProvider>
+          <NotesProvider>
+            <ToastProvider>
+              <BrowserRouter>
+                <AppRoutes />
+                <ToastContainer />
+              </BrowserRouter>
+            </ToastProvider>
+          </NotesProvider>
         </LeadsProvider>
       </AuthProvider>
     </ThemeProvider>
