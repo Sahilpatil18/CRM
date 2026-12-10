@@ -1,235 +1,337 @@
-
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import mockLeads from '../../data/mockLeads'
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  closestCorners,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors
+} from '@dnd-kit/core'
+import {
+  AlertIcon,
+  BuildingIcon,
+  CalendarIcon,
+  SearchIcon,
+  UserIcon
+} from '../../components/Icons'
+import LostReasonModal from '../../components/LostReasonModal'
+import {
+  STAGES,
+  applyLeadFilters,
+  formatDisplayDate,
+  formatINR,
+  getActiveUser,
+  getAllLeads,
+  isOverdueLead,
+  recordLeadActivity,
+  saveLead
+} from '../../services/leadStorage'
 import './LeadBoard.css'
 
-const stages = [
-  'New',
-  'Contacted',
-  'Qualified',
-  'Proposal',
-  'Won',
-  'Lost'
-]
+function LeadCardContent({ lead, isOverlay = false }) {
+  const overdue = isOverdueLead(lead)
+
+  return (
+    <div className={`kanban-card ${isOverlay ? 'overlay-active' : ''}`}>
+      <p className="kanban-card-name">{lead.name}</p>
+
+      {lead.company && (
+        <p className="kanban-card-company">
+          <BuildingIcon size={13} />
+          <span>{lead.company}</span>
+        </p>
+      )}
+
+      <div className="kanban-card-mid">
+        <span className="kanban-card-value">{formatINR(lead.expected_value)}</span>
+
+        <span
+          className={`kanban-followup ${overdue ? 'overdue' : ''}`}
+          title={overdue ? 'Overdue follow-up' : 'Next follow-up'}
+        >
+          <CalendarIcon size={12} />
+          <span>
+            {lead.follow_up_date ? formatDisplayDate(lead.follow_up_date) : 'No follow-up'}
+          </span>
+        </span>
+      </div>
+
+      <div className="kanban-card-assignee">
+        <UserIcon size={12} />
+        <span>{lead.assigned_to || 'Unassigned'}</span>
+      </div>
+    </div>
+  )
+}
+
+function DraggableLead({ lead, onOpenLead }) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: `lead-${lead.id}`,
+    data: { lead }
+  })
+
+  const style = transform
+    ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` }
+    : undefined
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...listeners}
+      {...attributes}
+      onClick={() => onOpenLead(lead.id)}
+      className={`draggable-card-wrap ${isDragging ? 'is-dragging' : ''}`}
+    >
+      <LeadCardContent lead={lead} />
+    </div>
+  )
+}
+
+function DroppableColumn({ stage, leads, onOpenLead }) {
+  const { isOver, setNodeRef } = useDroppable({
+    id: `stage-${stage}`,
+    data: { stage }
+  })
+
+  const totalValue = leads.reduce(
+    (sum, lead) => sum + (Number(lead.expected_value) || 0),
+    0
+  )
+
+  return (
+    <div
+      ref={setNodeRef}
+      className={`kanban-column col-${stage.toLowerCase()} ${isOver ? 'drag-over' : ''}`}
+    >
+      <div className="kanban-column-header">
+        <div className="kanban-column-title-row">
+          <h2>{stage}</h2>
+          <span className="kanban-count-pill">{leads.length}</span>
+        </div>
+        <p className="kanban-column-total">{formatINR(totalValue)}</p>
+      </div>
+
+      <div className="kanban-cards">
+        {leads.length === 0 ? (
+          <div className="empty-column">Drop lead here</div>
+        ) : (
+          leads.map((lead) => (
+            <DraggableLead key={lead.id} lead={lead} onOpenLead={onOpenLead} />
+          ))
+        )}
+      </div>
+    </div>
+  )
+}
 
 function LeadBoard() {
   const navigate = useNavigate()
 
-  const [leads] = useState(mockLeads)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [selectedAssignee, setSelectedAssignee] = useState('All')
+  const [allLeads, setAllLeads] = useState(() => getAllLeads())
+  const [activeUser, setActiveUser] = useState(() => getActiveUser())
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [selectedAssignee, setSelectedAssignee] = useState('')
+  const [activeLead, setActiveLead] = useState(null)
+  const [errorBanner, setErrorBanner] = useState('')
+  const [pendingLostMove, setPendingLostMove] = useState(null)
 
-  // Get unique assigned users
-  const assignees = [
-    'All',
-    ...new Set(leads.map((lead) => lead.assigned_to).filter(Boolean))
-  ]
-
-  // Get today's date in local YYYY-MM-DD format
-  const today = new Date()
-  const todayDate = [
-    today.getFullYear(),
-    String(today.getMonth() + 1).padStart(2, '0'),
-    String(today.getDate()).padStart(2, '0')
-  ].join('-')
-
-  // Check whether a follow-up is overdue
-  const isOverdue = (lead) => {
-    return (
-      lead.follow_up_date &&
-      lead.follow_up_date < todayDate &&
-      !['Won', 'Lost'].includes(lead.stage)
-    )
-  }
-
-  // Format expected value as Indian currency
-  const formatCurrency = (value) =>
-    new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0
-    }).format(Number(value) || 0)
-
-  // Format date for display
-  const formatDate = (date) => {
-    if (!date) return 'Not scheduled'
-
-    return new Date(date + 'T00:00:00').toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric'
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 6 }
     })
+  )
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchInput), 250)
+    return () => clearTimeout(timer)
+  }, [searchInput])
+
+  const syncState = useCallback(() => {
+    setAllLeads(getAllLeads())
+    const current = getActiveUser()
+    setActiveUser(current)
+    if (current?.role !== 'admin') {
+      setSelectedAssignee('')
+    }
+  }, [])
+
+  useEffect(() => {
+    window.addEventListener('crm-leads-updated', syncState)
+    window.addEventListener('crm-user-updated', syncState)
+    window.addEventListener('storage', syncState)
+    return () => {
+      window.removeEventListener('crm-leads-updated', syncState)
+      window.removeEventListener('crm-user-updated', syncState)
+      window.removeEventListener('storage', syncState)
+    }
+  }, [syncState])
+
+  const assignees = useMemo(
+    () => [...new Set(allLeads.map((l) => l.assigned_to).filter(Boolean))],
+    [allLeads]
+  )
+
+  const filteredLeads = useMemo(() => {
+    return applyLeadFilters(allLeads, activeUser, {
+      search: debouncedSearch,
+      assigned_to: selectedAssignee
+    })
+  }, [allLeads, activeUser, debouncedSearch, selectedAssignee])
+
+  const leadsByStage = useMemo(() => {
+    const grouped = Object.fromEntries(STAGES.map((s) => [s, []]))
+    for (const lead of filteredLeads) {
+      if (grouped[lead.stage]) {
+        grouped[lead.stage].push(lead)
+      }
+    }
+    return grouped
+  }, [filteredLeads])
+
+  const commitStageMove = (lead, targetStage, lostReason = '') => {
+    const previousLeads = allLeads
+    const previousStage = lead.stage
+    setErrorBanner('')
+
+    const updatedLead = {
+      ...lead,
+      stage: targetStage,
+      lost_reason: targetStage === 'Lost' ? lostReason : ''
+    }
+
+    // Optimistic UI update
+    setAllLeads((current) =>
+      current.map((item) => (item.id === updatedLead.id ? updatedLead : item))
+    )
+
+    try {
+      saveLead(updatedLead)
+      recordLeadActivity(
+        lead.id,
+        'Stage Changed',
+        `Stage changed from ${previousStage} to ${targetStage}.`,
+        activeUser?.name || 'Admin',
+        previousStage
+      )
+    } catch {
+      setAllLeads(previousLeads)
+      setErrorBanner('Unable to update lead stage. Card moved back.')
+    }
   }
 
-  // Get unique leads based on search and assignee
-  const filteredLeads = leads.filter((lead) => {
-    const search = searchTerm.toLowerCase()
+  const handleDragStart = (event) => {
+    setActiveLead(event.active.data.current?.lead || null)
+    setErrorBanner('')
+  }
 
-    const matchesSearch =
-      (lead.name || '').toLowerCase().includes(search) ||
-      (lead.company || '').toLowerCase().includes(search)
+  const handleDragEnd = ({ active, over }) => {
+    setActiveLead(null)
+    if (!over) return
 
-    const matchesAssignee =
-      selectedAssignee === 'All' ||
-      lead.assigned_to === selectedAssignee
+    const draggedLead = active.data.current?.lead
+    if (!draggedLead) return
 
-    return matchesSearch && matchesAssignee
-  })
+    let targetStage = over.data.current?.stage
+    if (!targetStage && over.data.current?.lead) {
+      targetStage = over.data.current.lead.stage
+    }
+    if (!targetStage || draggedLead.stage === targetStage) return
+
+    if (targetStage === 'Lost') {
+      setPendingLostMove({ lead: draggedLead, targetStage })
+      return
+    }
+
+    commitStageMove(draggedLead, targetStage, '')
+  }
+
+  const handleConfirmLost = (reason) => {
+    if (!pendingLostMove) return
+    commitStageMove(pendingLostMove.lead, 'Lost', reason)
+    setPendingLostMove(null)
+  }
 
   return (
     <div className="lead-board-page">
-
-      {/* Page Header */}
-      <div className="lead-board-header">
-        <div>
+      <div className="lead-board-topbar">
+        <div className="lead-board-heading">
           <h1>Lead Board</h1>
-          <p>Manage and track your leads across different stages.</p>
+          <p>Drag cards between stages to update pipeline progress. Click a card for details.</p>
         </div>
 
-        <div className="board-total">
-          <span>Total Leads</span>
-          <strong>{filteredLeads.length}</strong>
+        <div className="board-toolbar-actions">
+          <div className="board-search">
+            <span className="board-search-icon">
+              <SearchIcon size={15} />
+            </span>
+            <input
+              type="search"
+              placeholder="Search name, phone, company..."
+              aria-label="Search leads or companies"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              className="input-field"
+            />
+          </div>
+
+          {activeUser?.role === 'admin' && (
+            <select
+              value={selectedAssignee}
+              onChange={(e) => setSelectedAssignee(e.target.value)}
+              aria-label="Filter by assignee"
+              className="input-field board-assignee-select"
+            >
+              <option value="">All salespeople</option>
+              {assignees.map((assignee) => (
+                <option key={assignee} value={assignee}>
+                  {assignee}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 
-      {/* Search and Filter */}
-      <div className="board-toolbar">
-
-        <div className="board-search">
-          <span>⌕</span>
-
-          <input
-            type="search"
-            placeholder="Search leads or companies..."
-            aria-label="Search leads or companies"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+      {errorBanner && (
+        <div className="board-error-banner">
+          <AlertIcon size={16} />
+          <span>{errorBanner}</span>
         </div>
+      )}
 
-        <select
-          value={selectedAssignee}
-          onChange={(e) => setSelectedAssignee(e.target.value)}
-          aria-label="Filter by assignee"
-        >
-          {assignees.map((assignee) => (
-            <option key={assignee} value={assignee}>
-              {assignee === 'All' ? 'All Assignees' : assignee}
-            </option>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCorners}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+      >
+        <div className="kanban-board">
+          {STAGES.map((stage) => (
+            <DroppableColumn
+              key={stage}
+              stage={stage}
+              leads={leadsByStage[stage] || []}
+              onOpenLead={(id) => navigate(`/leads/${id}`)}
+            />
           ))}
-        </select>
+        </div>
 
-      </div>
+        <DragOverlay>
+          {activeLead ? <LeadCardContent lead={activeLead} isOverlay /> : null}
+        </DragOverlay>
+      </DndContext>
 
-      {/* Kanban Board */}
-      <div className="kanban-board">
-
-        {stages.map((stage) => {
-
-          // Get leads belonging to the current stage
-          const stageLeads = filteredLeads.filter(
-            (lead) => lead.stage === stage
-          )
-
-          // Calculate total expected value
-          const totalValue = stageLeads.reduce(
-            (total, lead) =>
-              total + Number(lead.expected_value || 0),
-            0
-          )
-
-          return (
-            <div className="kanban-column" key={stage}>
-
-              {/* Column Header */}
-              <div className={`kanban-column-header stage-${stage.toLowerCase()}`}>
-                <div>
-                  <h3>{stage}</h3>
-                  <span>
-                    {stageLeads.length}{' '}
-                    {stageLeads.length === 1 ? 'Lead' : 'Leads'}
-                  </span>
-                </div>
-
-                <strong>{formatCurrency(totalValue)}</strong>
-              </div>
-
-              {/* Lead Cards */}
-              <div className="kanban-cards">
-
-                {stageLeads.length === 0 ? (
-
-                  <p className="empty-column">
-                    No leads in this stage
-                  </p>
-
-                ) : (
-
-                  stageLeads.map((lead) => (
-
-                    <div
-                      className="kanban-card"
-                      key={lead.id}
-                      onClick={() => navigate(`/leads/${lead.id}`)}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`Open lead details for ${lead.name}`}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          navigate(`/leads/${lead.id}`)
-                        }
-                      }}
-                    >
-
-                      {/* Lead Name */}
-                      <div className="kanban-card-top">
-                        <strong>{lead.name}</strong>
-                        <span>#{lead.id}</span>
-                      </div>
-
-                      {/* Company */}
-                      <p className="kanban-company">
-                        {lead.company || 'No company'}
-                      </p>
-
-                      {/* Expected Value */}
-                      <div className="kanban-card-value">
-                        {formatCurrency(lead.expected_value)}
-                      </div>
-
-                      {/* Assigned Employee */}
-                      <div className="kanban-card-footer">
-                        <span>Assigned to</span>
-                        <strong>{lead.assigned_to || 'Unassigned'}</strong>
-                      </div>
-
-                      {/* Follow-up Date */}
-                      <div className={`kanban-followup ${isOverdue(lead) ? 'overdue' : ''}`}>
-                        <span>
-                          ◷ {isOverdue(lead) ? 'Overdue:' : 'Follow-up:'}
-                        </span>
-
-                        <strong>
-                          {formatDate(lead.follow_up_date)}
-                        </strong>
-                      </div>
-
-                    </div>
-
-                  ))
-
-                )}
-
-              </div>
-
-            </div>
-          )
-        })}
-
-      </div>
-
+      <LostReasonModal
+        isOpen={Boolean(pendingLostMove)}
+        leadName={pendingLostMove?.lead?.name}
+        onCancel={() => setPendingLostMove(null)}
+        onConfirm={handleConfirmLost}
+      />
     </div>
   )
 }

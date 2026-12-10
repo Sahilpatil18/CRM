@@ -1,14 +1,34 @@
-
-import { useState, useEffect } from 'react'
-import './LeadDetail.css'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  ArrowLeftIcon,
+  BuildingIcon,
+  CalendarIcon,
+  MailIcon,
+  PhoneIcon,
+  StickyNoteIcon,
+  UserIcon
+} from '../../components/Icons'
+import LostReasonModal from '../../components/LostReasonModal'
+import StageBadge from '../../components/StageBadge'
 import mockLead from '../../data/mockLead'
-import { saveLead } from '../../services/leadStorage'
-
+import {
+  STAGES,
+  createUniqueId,
+  formatDisplayDate,
+  formatINR,
+  getActiveUser,
+  getActivitiesForLead,
+  isOverdueLead,
+  saveActivitiesForLead,
+  saveLead
+} from '../../services/leadStorage'
+import ActivityTimeline from '../activity-history/ActivityTimeline'
+import './LeadDetail.css'
 
 function LeadDetail({ lead = mockLead }) {
   const leadId = lead.id
 
-  // Separate localStorage keys for each lead
   const storageKeys = {
     activities: `lead-activities-${leadId}`,
     notes: `lead-notes-${leadId}`,
@@ -17,141 +37,67 @@ function LeadDetail({ lead = mockLead }) {
     lostReason: `lead-lost-reason-${leadId}`
   }
 
-  // Read new lead-specific storage, with legacy fallback for Rahul
   const getSavedItem = (key, oldKey) => {
     const saved = localStorage.getItem(key)
-
-    if (saved !== null) {
-      return saved
-    }
-
+    if (saved !== null) return saved
     if (leadId === 1 && oldKey) {
       return localStorage.getItem(oldKey)
     }
-
     return null
   }
 
   const [isEditing, setIsEditing] = useState(false)
+  const [showLostModal, setShowLostModal] = useState(false)
 
-  // Activity History - Load saved activities
-  const [activities, setActivities] = useState(() => {
-    const savedActivities = getSavedItem(
-      storageKeys.activities,
-      'lead-activities'
-    )
+  // Activity History - synchronized with leadStorage so Board drags also appear here
+  const [activities, setActivities] = useState(() =>
+    getActivitiesForLead(leadId, lead.stage)
+  )
 
-    return savedActivities
-      ? JSON.parse(savedActivities)
-      : [
-          {
-            id: 1,
-            action: 'Lead Created',
-            description: 'Lead was created successfully.',
-            user: 'Admin',
-            date: new Date().toLocaleString()
-          },
-          ...(lead.stage !== 'New'
-            ? [{
-                id: 2,
-                action: 'Stage Changed',
-                description: `Stage changed from New to ${lead.stage}.`,
-                user: 'Admin',
-                date: new Date().toLocaleString()
-              }]
-            : [])
-        ]
-  })
-
-  // Reusable function to record Activity History
   const recordActivity = (action, description) => {
+    const actor = getActiveUser()?.name || 'Admin'
     const newActivity = {
-      id: Date.now() + Math.random(),
+      id: createUniqueId(),
       action,
       description,
-      user: 'Admin',
-      date: new Date().toLocaleString()
+      user: actor,
+      date: new Date().toISOString()
     }
 
-    setActivities((prevActivities) => [
-      newActivity,
-      ...prevActivities
-    ])
+    setActivities((prevActivities) => [newActivity, ...prevActivities])
   }
 
   // Notes state - Load saved notes
   const [noteText, setNoteText] = useState('')
-
   const [notes, setNotes] = useState(() => {
-    const savedNotes = getSavedItem(
-      storageKeys.notes,
-      'lead-notes'
-    )
-
+    const savedNotes = getSavedItem(storageKeys.notes, 'lead-notes')
     return savedNotes ? JSON.parse(savedNotes) : []
   })
-
   const [editingNoteId, setEditingNoteId] = useState(null)
 
-  // Save notes whenever notes change
   useEffect(() => {
-    localStorage.setItem(
-      storageKeys.notes,
-      JSON.stringify(notes)
-    )
-  }, [notes])
+    localStorage.setItem(storageKeys.notes, JSON.stringify(notes))
+  }, [notes, storageKeys.notes])
 
-  // Save activities whenever Activity History changes
   useEffect(() => {
-    localStorage.setItem(
-      storageKeys.activities,
-      JSON.stringify(activities)
-    )
-  }, [activities])
+    saveActivitiesForLead(leadId, activities)
+  }, [activities, leadId])
 
   // Load saved lead details or use selected lead data
   const [leadData, setLeadData] = useState(() => {
-    const savedLead = getSavedItem(
-      storageKeys.details,
-      'lead-details'
-    )
-
-    return savedLead
-      ? { ...lead, ...JSON.parse(savedLead) }
-      : lead
+    const savedLead = getSavedItem(storageKeys.details, 'lead-details')
+    return savedLead ? { ...lead, ...JSON.parse(savedLead) } : lead
   })
 
-  // Available lead stages
-  const stages = [
-    'New',
-    'Contacted',
-    'Qualified',
-    'Proposal',
-    'Won',
-    'Lost'
-  ]
-
-  // Store selected stage
   const [stage, setStage] = useState(() => {
-    return (
-      getSavedItem(storageKeys.stage, 'lead-stage') ||
-      leadData.stage
-    )
+    return getSavedItem(storageKeys.stage, 'lead-stage') || leadData.stage
   })
 
-  // Store lost reason
   const [lostReason, setLostReason] = useState(() => {
-    const savedReason = getSavedItem(
-      storageKeys.lostReason,
-      'lead-lost-reason'
-    )
-
-    return savedReason !== null
-      ? savedReason
-      : leadData.lost_reason || ''
+    const savedReason = getSavedItem(storageKeys.lostReason, 'lead-lost-reason')
+    return savedReason !== null ? savedReason : leadData.lost_reason || ''
   })
 
-  // Store editable lead information
   const [formData, setFormData] = useState({
     name: leadData.name,
     email: leadData.email,
@@ -163,40 +109,35 @@ function LeadDetail({ lead = mockLead }) {
     assigned_to: leadData.assigned_to
   })
 
-  // Handle stage changes and record activity
-  const handleStageChange = (newStage) => {
-    let reason = ''
-
-    if (newStage === 'Lost') {
-      reason = window.prompt(
-        'Please enter the reason for losing this lead:'
-      )
-
-      if (!reason || !reason.trim()) {
-        return
-      }
-
-      reason = reason.trim()
+  // Listen for stage changes made from Lead Board
+  useEffect(() => {
+    const syncFromBoard = () => {
+      const updatedStage = localStorage.getItem(storageKeys.stage)
+      const updatedReason = localStorage.getItem(storageKeys.lostReason)
+      if (updatedStage) setStage(updatedStage)
+      if (updatedReason !== null) setLostReason(updatedReason)
+      setActivities(getActivitiesForLead(leadId, lead.stage))
     }
 
+    window.addEventListener('crm-leads-updated', syncFromBoard)
+    return () => window.removeEventListener('crm-leads-updated', syncFromBoard)
+  }, [leadId, lead.stage, storageKeys.stage, storageKeys.lostReason])
+
+  const commitStageChange = (newStage, reason = '') => {
     const previousStage = stage
-
-    if (previousStage === newStage) {
-      return
-    }
+    if (previousStage === newStage && reason === lostReason) return
 
     setStage(newStage)
     setLostReason(reason)
 
-    localStorage.setItem(
-      storageKeys.stage,
-      newStage
-    )
+    saveLead({
+      ...leadData,
+      stage: newStage,
+      lost_reason: newStage === 'Lost' ? reason : ''
+    })
 
-    localStorage.setItem(
-      storageKeys.lostReason,
-      reason
-    )
+    localStorage.setItem(storageKeys.stage, newStage)
+    localStorage.setItem(storageKeys.lostReason, reason)
 
     recordActivity(
       'Stage Changed',
@@ -204,17 +145,28 @@ function LeadDetail({ lead = mockLead }) {
     )
   }
 
-  // Handle edit form changes
+  const handleStageChange = (newStage) => {
+    if (newStage === stage) return
+    if (newStage === 'Lost') {
+      setShowLostModal(true)
+      return
+    }
+    commitStageChange(newStage, '')
+  }
+
+  const handleConfirmLost = (reason) => {
+    commitStageChange('Lost', reason)
+    setShowLostModal(false)
+  }
+
   const handleInputChange = (e) => {
     const { name, value } = e.target
-
     setFormData((prevData) => ({
       ...prevData,
       [name]: value
     }))
   }
 
-  // Save edited lead details and record individual field changes
   const handleSave = (e) => {
     e.preventDefault()
 
@@ -224,7 +176,6 @@ function LeadDetail({ lead = mockLead }) {
       expected_value: Number(formData.expected_value)
     }
 
-    // Friendly field names
     const fieldLabels = {
       name: 'Name',
       email: 'Email',
@@ -236,7 +187,6 @@ function LeadDetail({ lead = mockLead }) {
       assigned_to: 'Assigned To'
     }
 
-    // Check which fields have actually changed
     Object.keys(fieldLabels).forEach((field) => {
       const oldValue = leadData[field] ?? ''
       const newValue = updatedLead[field] ?? ''
@@ -259,20 +209,18 @@ function LeadDetail({ lead = mockLead }) {
       }
     })
 
-    // Update lead details
     setLeadData(updatedLead)
 
-    // Save updated details in lead-specific localStorage
-    localStorage.setItem(
-      storageKeys.details,
-      JSON.stringify(updatedLead)
-    )
+    saveLead({
+      ...updatedLead,
+      stage,
+      lost_reason: lostReason
+    })
 
-    // Close edit form
+    localStorage.setItem(storageKeys.details, JSON.stringify(updatedLead))
     setIsEditing(false)
   }
 
-  // Cancel editing
   const handleCancel = () => {
     setFormData({
       name: leadData.name,
@@ -284,117 +232,75 @@ function LeadDetail({ lead = mockLead }) {
       follow_up_date: leadData.follow_up_date,
       assigned_to: leadData.assigned_to
     })
-
     setIsEditing(false)
   }
 
-  // Format date
-  const formatDate = (date) => {
-    if (!date) return 'Not available'
-
-    return new Date(date + 'T00:00:00').toLocaleDateString('en-IN')
-  }
-
-  // Format currency
-  const formatCurrency = (value) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0
-    }).format(Number(value) || 0)
-  }
-
-  // Add Note and record Activity History
+  // Notes handlers (preserving existing Add, Edit, Delete features)
   const handleAddNote = () => {
-    if (noteText.trim() === '') {
-      return
-    }
+    if (noteText.trim() === '') return
 
+    const actor = getActiveUser()?.name || 'Admin'
     const newNote = {
-      id: Date.now(),
+      id: createUniqueId(),
+      author: actor,
       text: noteText.trim(),
       date: new Date().toLocaleString()
     }
 
-    setNotes((prevNotes) => [...prevNotes, newNote])
-
-    recordActivity(
-      'Note Added',
-      'A new note was added to this lead.'
-    )
-
+    setNotes((prevNotes) => [newNote, ...prevNotes])
+    recordActivity('Note Added', 'A new note was added to this lead.')
     setNoteText('')
   }
 
-  // Edit Note
   const handleEditNote = (note) => {
     setEditingNoteId(note.id)
     setNoteText(note.text)
   }
 
-  // Save Edited Note and record Activity History
   const handleSaveNote = (noteId) => {
-    if (noteText.trim() === '') {
-      return
-    }
+    if (noteText.trim() === '') return
 
     setNotes((prevNotes) =>
       prevNotes.map((note) =>
-        note.id === noteId
-          ? { ...note, text: noteText.trim() }
-          : note
+        note.id === noteId ? { ...note, text: noteText.trim() } : note
       )
     )
 
-    recordActivity(
-      'Note Updated',
-      'An existing note was updated.'
-    )
-
+    recordActivity('Note Updated', 'An existing note was updated.')
     setEditingNoteId(null)
     setNoteText('')
   }
 
-  // Cancel Note Editing
   const handleCancelNote = () => {
     setEditingNoteId(null)
     setNoteText('')
   }
 
-  // Delete Note and record Activity History
   const handleDeleteNote = (noteId) => {
-    setNotes((prevNotes) =>
-      prevNotes.filter((note) => note.id !== noteId)
-    )
-
-    recordActivity(
-      'Note Deleted',
-      'An existing note was deleted.'
-    )
+    setNotes((prevNotes) => prevNotes.filter((note) => note.id !== noteId))
+    recordActivity('Note Deleted', 'An existing note was deleted.')
   }
 
-  // Format Activity Date and Time
-  const formatActivityDate = (date) => {
-    return new Date(date).toLocaleString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
-    })
-  }
+  const overdue = isOverdueLead({ ...leadData, stage })
 
   return (
     <div className="lead-detail-container">
-
-      {/* Page Header */}
-      <div className="lead-detail-header">
-        <h1>Lead Details</h1>
+      {/* Top Action Bar */}
+      <div className="lead-detail-topbar">
+        <div className="lead-detail-nav-group">
+          <Link to="/leads" className="btn-secondary lead-detail-nav-btn">
+            <ArrowLeftIcon size={14} />
+            <span>Leads</span>
+          </Link>
+          <Link to="/lead-board" className="btn-secondary lead-detail-nav-btn">
+            Board
+          </Link>
+        </div>
 
         {!isEditing && (
           <button
             type="button"
-            className="edit-btn"
+            className="btn-secondary"
             onClick={() => setIsEditing(true)}
           >
             Edit
@@ -402,387 +308,322 @@ function LeadDetail({ lead = mockLead }) {
         )}
       </div>
 
-      {/* Lead Information */}
-      <div className="lead-info-section">
+      {/* Main Lead Card */}
+      <section className="crm-card lead-info-section">
+        <div className="lead-card-header">
+          <div>
+            <div className="lead-title-row">
+              <h1>{leadData.name}</h1>
+              <StageBadge stage={stage} size="md" />
+            </div>
+            {leadData.company && (
+              <p className="lead-company-sub">
+                <BuildingIcon size={15} />
+                <span>{leadData.company}</span>
+              </p>
+            )}
+          </div>
 
-        <h2>{leadData.name}</h2>
-
-        {/* Stage Badge and Dropdown */}
-        <div className="stage-control">
-
-          <span className={`stage-badge stage-${stage.toLowerCase()}`}>
-            {stage}
-          </span>
-
-          <select
-            value={stage}
-            onChange={(e) => handleStageChange(e.target.value)}
-            aria-label="Change lead stage"
-          >
-            {stages.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-
+          <div className="stage-control-wrap">
+            <label htmlFor="detail-stage-select">Stage (saves immediately)</label>
+            <select
+              id="detail-stage-select"
+              value={stage}
+              onChange={(e) => handleStageChange(e.target.value)}
+              aria-label="Change lead stage"
+              className="input-field stage-control-select"
+            >
+              {STAGES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        {/* Edit Form */}
         {isEditing ? (
-
           <form onSubmit={handleSave}>
-
             <div className="lead-info-grid">
-
               <div>
-                <label>Name</label>
+                <label className="lead-field-label">Name</label>
                 <input
                   type="text"
                   name="name"
                   value={formData.name}
                   onChange={handleInputChange}
+                  className="input-field"
                   required
                 />
               </div>
 
               <div>
-                <label>Email</label>
+                <label className="lead-field-label">Email</label>
                 <input
                   type="email"
                   name="email"
                   value={formData.email}
                   onChange={handleInputChange}
+                  className="input-field"
                   required
                 />
               </div>
 
               <div>
-                <label>Phone</label>
+                <label className="lead-field-label">Phone</label>
                 <input
                   type="tel"
                   name="phone"
                   value={formData.phone}
                   onChange={handleInputChange}
+                  className="input-field"
                   required
                 />
               </div>
 
               <div>
-                <label>Company</label>
+                <label className="lead-field-label">Company</label>
                 <input
                   type="text"
                   name="company"
                   value={formData.company}
                   onChange={handleInputChange}
+                  className="input-field"
                 />
               </div>
 
               <div>
-                <label>Lead Source</label>
+                <label className="lead-field-label">Lead Source</label>
                 <input
                   type="text"
                   name="source"
                   value={formData.source}
                   onChange={handleInputChange}
+                  className="input-field"
                 />
               </div>
 
               <div>
-                <label>Expected Value</label>
+                <label className="lead-field-label">Expected Value (INR)</label>
                 <input
                   type="number"
                   name="expected_value"
                   value={formData.expected_value}
                   onChange={handleInputChange}
+                  className="input-field"
                   min="0"
                 />
               </div>
 
               <div>
-                <label>Follow-up Date</label>
+                <label className="lead-field-label">Follow-up Date</label>
                 <input
                   type="date"
                   name="follow_up_date"
                   value={formData.follow_up_date || ''}
                   onChange={handleInputChange}
+                  className="input-field"
                 />
               </div>
 
               <div>
-                <label>Assigned To</label>
+                <label className="lead-field-label">Assigned To</label>
                 <input
                   type="text"
                   name="assigned_to"
                   value={formData.assigned_to}
                   onChange={handleInputChange}
+                  className="input-field"
                 />
               </div>
 
               <div>
-                <label>Created By</label>
-                <p>{leadData.created_by}</p>
+                <span className="lead-field-label">Created By</span>
+                <p className="lead-field-value">{leadData.created_by}</p>
               </div>
-
-              <div>
-                <label>Created Date</label>
-                <p>{formatDate(leadData.created_at)}</p>
-              </div>
-
             </div>
 
-            {/* Form Buttons */}
             <div className="edit-actions">
-
-              <button type="submit" className="save-btn">
-                Save
-              </button>
-
-              <button
-                type="button"
-                className="cancel-btn"
-                onClick={handleCancel}
-              >
+              <button type="button" className="btn-secondary" onClick={handleCancel}>
                 Cancel
               </button>
-
+              <button type="submit" className="btn-primary">
+                Save changes
+              </button>
             </div>
-
           </form>
-
         ) : (
-
-          /* Display Lead Details */
           <div className="lead-info-grid">
+            <div>
+              <span className="lead-field-label">Phone</span>
+              <a href={`tel:${leadData.phone}`} className="lead-field-link">
+                <PhoneIcon size={14} />
+                <span>{leadData.phone}</span>
+              </a>
+            </div>
 
             <div>
-              <label>Email</label>
-              <p>
-                <a href={`mailto:${leadData.email}`}>
-                  {leadData.email}
-                </a>
+              <span className="lead-field-label">Email</span>
+              <a href={`mailto:${leadData.email}`} className="lead-field-link">
+                <MailIcon size={14} />
+                <span>{leadData.email}</span>
+              </a>
+            </div>
+
+            <div>
+              <span className="lead-field-label">Lead Source</span>
+              <p className="lead-field-value">{leadData.source || '—'}</p>
+            </div>
+
+            <div>
+              <span className="lead-field-label">Expected Value</span>
+              <p className="lead-field-value strong">{formatINR(leadData.expected_value)}</p>
+            </div>
+
+            <div>
+              <span className="lead-field-label">Follow-up Date</span>
+              <p className={`lead-field-value ${overdue ? 'overdue' : ''}`}>
+                <CalendarIcon size={14} />
+                <span>
+                  {formatDisplayDate(leadData.follow_up_date)}
+                  {overdue ? ' (Overdue)' : ''}
+                </span>
               </p>
             </div>
 
             <div>
-              <label>Phone</label>
-              <p>
-                <a href={`tel:${leadData.phone}`}>
-                  {leadData.phone}
-                </a>
+              <span className="lead-field-label">Assigned To</span>
+              <p className="lead-field-value">
+                <UserIcon size={14} />
+                <span>{leadData.assigned_to || 'Unassigned'}</span>
               </p>
             </div>
 
             <div>
-              <label>Company</label>
-              <p>{leadData.company}</p>
+              <span className="lead-field-label">Created By</span>
+              <p className="lead-field-value">{leadData.created_by || 'Admin'}</p>
             </div>
 
             <div>
-              <label>Lead Source</label>
-              <p>{leadData.source}</p>
+              <span className="lead-field-label">Created Date</span>
+              <p className="lead-field-value">{formatDisplayDate(leadData.created_at)}</p>
             </div>
-
-            <div>
-              <label>Expected Value</label>
-              <p>{formatCurrency(leadData.expected_value)}</p>
-            </div>
-
-            <div>
-              <label>Follow-up Date</label>
-              <p>{formatDate(leadData.follow_up_date)}</p>
-            </div>
-
-            <div>
-              <label>Assigned To</label>
-              <p>{leadData.assigned_to}</p>
-            </div>
-
-            <div>
-              <label>Created By</label>
-              <p>{leadData.created_by}</p>
-            </div>
-
-            <div>
-              <label>Created Date</label>
-              <p>{formatDate(leadData.created_at)}</p>
-            </div>
-
           </div>
         )}
 
-        {/* Lost Reason */}
-        {stage === 'Lost' && (
-          <div className="lost-reason">
+        {stage === 'Lost' && lostReason && (
+          <div className="lost-reason-box">
             <label>Lost Reason</label>
             <p>{lostReason}</p>
           </div>
         )}
+      </section>
 
-      </div>
-
-      {/* Notes Section */}
-      <div className="lead-notes-section">
-
-        <h2>Notes</h2>
-
-        {/* Add Note */}
-        <div className="add-note">
-
-          <textarea
-            placeholder="Write a note..."
-            value={noteText}
-            onChange={(e) => setNoteText(e.target.value)}
-            disabled={editingNoteId !== null}
-          />
-
-          <button
-            type="button"
-            onClick={handleAddNote}
-            disabled={editingNoteId !== null}
-          >
-            Add Note
-          </button>
-
-        </div>
-
-        {/* Notes List */}
-        <div className="notes-list">
-
-          {notes.map((note) => (
-
-            <div key={note.id} className="note-item">
-
-              {editingNoteId === note.id ? (
-
-                <div className="note-edit-area">
-
-                  <textarea
-                    value={noteText}
-                    onChange={(e) => setNoteText(e.target.value)}
-                  />
-
-                  <div className="note-actions">
-                    <button
-                      type="button"
-                      onClick={() => handleSaveNote(note.id)}
-                    >
-                      Save
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleCancelNote}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-
-                </div>
-
-              ) : (
-
-                <>
-                  <p>{note.text}</p>
-
-                  <small>{note.date}</small>
-
-                  <div className="note-actions">
-
-                    <button
-                      type="button"
-                      onClick={() => handleEditNote(note)}
-                    >
-                      Edit
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteNote(note.id)}
-                    >
-                      Delete
-                    </button>
-
-                  </div>
-                </>
-
-              )}
-
+      {/* Notes + Activity History 2-Column Grid */}
+      <div className="detail-bottom-grid">
+        <section className="crm-card lead-notes-section">
+          <div className="notes-card-header">
+            <div className="notes-card-title">
+              <StickyNoteIcon size={16} />
+              <h2>Notes</h2>
             </div>
-
-          ))}
-
-        </div>
-
-      </div>
-
-      {/* Activity History Section */}
-      <div className="lead-activity-section">
-
-        <h2>Activity</h2>
-
-        {activities.length === 0 ? (
-
-          <p className="no-activity">
-            No activities available for this lead.
-          </p>
-
-        ) : (
-
-          <div className="activity-timeline">
-
-            {[...activities]
-              .sort((a, b) => Number(b.id) - Number(a.id))
-              .map((activity) => {
-
-                let message = activity.description
-
-                if (activity.action === 'Lead Field Updated') {
-                  message = `${activity.user} ${activity.description.replace(
-                    /^(.+?) changed from/,
-                    'changed $1 from'
-                  )}`
-                } else if (activity.action === 'Stage Changed') {
-                  message = `${activity.user} ${activity.description
-                    .replace('Stage changed', 'changed stage')
-                    .replace(/\.$/, '')}`
-                } else if (activity.action === 'Note Added') {
-                  message = `${activity.user} added a note`
-                } else if (activity.action === 'Note Updated') {
-                  message = `${activity.user} updated a note`
-                } else if (activity.action === 'Note Deleted') {
-                  message = `${activity.user} deleted a note`
-                } else if (activity.action === 'Lead Created') {
-                  message = `${activity.user} created this lead`
-                }
-
-                return (
-                  <div className="activity-item" key={activity.id}>
-
-                    <div className="activity-marker"></div>
-
-                    <div className="activity-content">
-
-                      <p className="activity-message">
-                        {message}
-                      </p>
-
-                      <small>
-                        {formatActivityDate(activity.date)}
-                      </small>
-
-                    </div>
-
-                  </div>
-                )
-              })}
-
+            <span className="notes-count-label">
+              {notes.length} {notes.length === 1 ? 'note' : 'notes'}
+            </span>
           </div>
 
-        )}
+          <div className="add-note">
+            <textarea
+              rows={2}
+              placeholder="Write a call or meeting note..."
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              disabled={editingNoteId !== null}
+              className="input-field"
+            />
+            <div className="add-note-btn-row">
+              <button
+                type="button"
+                onClick={handleAddNote}
+                disabled={editingNoteId !== null || !noteText.trim()}
+                className="btn-primary"
+              >
+                Add note
+              </button>
+            </div>
+          </div>
 
+          <div className="notes-list">
+            {notes.length === 0 ? (
+              <div className="notes-empty">No notes added yet.</div>
+            ) : (
+              notes.map((note) => (
+                <div key={note.id} className="note-item">
+                  {editingNoteId === note.id ? (
+                    <div className="note-edit-area">
+                      <textarea
+                        rows={2}
+                        value={noteText}
+                        onChange={(e) => setNoteText(e.target.value)}
+                        className="input-field"
+                      />
+                      <div className="note-actions">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveNote(note.id)}
+                          className="btn-primary"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelNote}
+                          className="btn-secondary"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="note-item-meta">
+                        <strong>{note.author || 'Admin'}</strong>
+                        <span>{note.date}</span>
+                      </div>
+                      <p className="note-item-text">{note.text}</p>
+                      <div className="note-actions">
+                        <button
+                          type="button"
+                          onClick={() => handleEditNote(note)}
+                          className="note-action-btn"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteNote(note.id)}
+                          className="note-action-btn delete"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        <ActivityTimeline activities={activities} />
       </div>
 
+      <LostReasonModal
+        isOpen={showLostModal}
+        leadName={leadData.name}
+        onCancel={() => setShowLostModal(false)}
+        onConfirm={handleConfirmLost}
+      />
     </div>
   )
 }
