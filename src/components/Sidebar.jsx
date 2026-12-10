@@ -1,11 +1,15 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import BrandLogo from './BrandLogo';
 import { useAuth } from '../context/AuthContext';
+import { useLeads } from '../context/LeadsContext';
+import { categorizeFollowUps } from '../data/mockFollowUps';
 import {
+  IconCalendarClock,
   IconClose,
   IconDashboard,
   IconSettings,
+  IconStickyNote,
   IconUserPlus,
   IconUsers,
 } from './Icons';
@@ -14,11 +18,26 @@ const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: IconDashboard },
   { to: '/leads', label: 'Leads', icon: IconUsers },
   { to: '/leads/new', label: 'Add Lead', icon: IconUserPlus },
+  { to: '/notes', label: 'Notes', icon: IconStickyNote },
+  { to: '/follow-ups', label: 'Follow-ups', icon: IconCalendarClock, showBadge: true },
   { to: '/settings', label: 'Settings', icon: IconSettings },
 ];
 
 export default function Sidebar({ mobileOpen, onCloseMobile }) {
   const { user, isAdmin } = useAuth();
+  const { leads } = useLeads();
+
+  const followUpBadge = useMemo(() => {
+    const scopedLeads = isAdmin
+      ? leads
+      : leads.filter((lead) => lead.assignedTo === user?.name);
+    const buckets = categorizeFollowUps(scopedLeads);
+    const total = buckets.overdue.length + buckets.today.length + buckets.upcoming.length;
+    return {
+      total,
+      hasOverdue: buckets.overdue.length > 0,
+    };
+  }, [leads, isAdmin, user?.name]);
 
   const renderLinks = () => (
     <nav aria-label="Main navigation" className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
@@ -34,7 +53,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
             end={item.to === '/leads'}
             onClick={onCloseMobile}
             className={({ isActive }) =>
-              `group flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+              `group flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
                 isActive
                   ? 'bg-brand-primary text-white shadow-soft'
                   : 'text-ink-secondary hover:bg-brand-secondary/70 hover:text-brand-primary'
@@ -43,12 +62,29 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
           >
             {({ isActive }) => (
               <>
-                <Icon
-                  className={`w-[18px] h-[18px] shrink-0 transition-transform duration-200 group-hover:scale-105 ${
-                    isActive ? 'text-white' : 'text-ink-muted group-hover:text-brand-primary'
-                  }`}
-                />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-3 min-w-0">
+                  <Icon
+                    className={`w-[18px] h-[18px] shrink-0 transition-transform duration-200 group-hover:scale-105 ${
+                      isActive ? 'text-white' : 'text-ink-muted group-hover:text-brand-primary'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </span>
+
+                {item.showBadge && followUpBadge.total > 0 && (
+                  <span
+                    aria-label={`${followUpBadge.total} scheduled follow-ups`}
+                    className={`inline-flex items-center justify-center min-w-[1.35rem] h-5 px-1.5 rounded-full text-[11px] font-bold transition-colors ${
+                      isActive
+                        ? 'bg-white/25 text-white'
+                        : followUpBadge.hasOverdue
+                        ? 'bg-[#FDF0F0] text-[#B83B3E] border border-[#F5D0D1] dark:bg-[#D96B6E]/25 dark:text-[#F6C2C3] dark:border-[#D96B6E]/40'
+                        : 'bg-brand-secondary text-brand-primary'
+                    }`}
+                  >
+                    {followUpBadge.total}
+                  </span>
+                )}
               </>
             )}
           </NavLink>

@@ -1,5 +1,7 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import ModalDialog from './ModalDialog';
+import NotesSection from './NotesSection';
 import StatusBadge from './StatusBadge';
 import {
   IconBuilding,
@@ -32,6 +34,8 @@ function formatDate(isoDate) {
 }
 
 export default function LeadDetailModal({ lead, open, onClose, onEdit }) {
+  const navigate = useNavigate();
+
   if (!lead) return null;
 
   return (
@@ -41,6 +45,7 @@ export default function LeadDetailModal({ lead, open, onClose, onEdit }) {
       title={lead.name}
       subtitle={`${lead.id} • Added ${formatDate(lead.dateAdded)}`}
       titleId="lead-detail-modal-title"
+      maxWidthClass="max-w-2xl"
     >
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-surface-muted/60 border border-line">
@@ -135,25 +140,41 @@ export default function LeadDetailModal({ lead, open, onClose, onEdit }) {
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-line">
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn-press px-4 py-2 rounded-xl border border-line bg-surface-card hover:bg-surface-hover text-sm font-semibold text-ink-secondary"
-          >
-            Close
-          </button>
+        {/* Customer Conversation Notes */}
+        <NotesSection leadId={lead.id} leadName={lead.name} compact />
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-line">
           <button
             type="button"
             onClick={() => {
               onClose();
-              onEdit(lead);
+              navigate(`/leads/${lead.id}`);
             }}
-            className="btn-press inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-primary hover:bg-brand-primaryHover text-white text-sm font-semibold shadow-soft"
+            className="btn-press px-3.5 py-2 rounded-xl border border-line bg-surface-bg hover:bg-surface-hover text-xs font-semibold text-brand-primary"
           >
-            <IconEdit className="w-4 h-4" />
-            <span>Edit Lead</span>
+            Open Full Lead Page
           </button>
+
+          <div className="flex items-center gap-2.5 ml-auto">
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-press px-4 py-2 rounded-xl border border-line bg-surface-card hover:bg-surface-hover text-sm font-semibold text-ink-secondary"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onEdit(lead);
+              }}
+              className="btn-press inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-primary hover:bg-brand-primaryHover text-white text-sm font-semibold shadow-soft"
+            >
+              <IconEdit className="w-4 h-4" />
+              <span>Edit Lead</span>
+            </button>
+          </div>
         </div>
       </div>
     </ModalDialog>
