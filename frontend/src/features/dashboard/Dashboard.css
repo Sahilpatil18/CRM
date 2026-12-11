@@ -1,0 +1,374 @@
+.dashboard-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.dashboard-header h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.dashboard-header p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+/* 5 KPI Statistic Cards */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.kpi-card {
+  padding: 20px;
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.kpi-card:hover {
+  box-shadow: var(--shadow-md);
+}
+
+.kpi-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.kpi-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.kpi-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.kpi-icon-badge.sky {
+  background: #f0f9ff;
+  color: #0284c7;
+}
+.kpi-icon-badge.violet {
+  background: #f5f3ff;
+  color: #7c3aed;
+}
+.kpi-icon-badge.emerald {
+  background: #ecfdf5;
+  color: #059669;
+}
+.kpi-icon-badge.amber {
+  background: #fffbeb;
+  color: #d97706;
+}
+.kpi-icon-badge.indigo {
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+[data-theme='dark'] .kpi-icon-badge.sky {
+  background: rgba(14, 165, 233, 0.18);
+  color: #7dd3fc;
+}
+[data-theme='dark'] .kpi-icon-badge.violet {
+  background: rgba(139, 92, 246, 0.18);
+  color: #c4b5fd;
+}
+[data-theme='dark'] .kpi-icon-badge.emerald {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+[data-theme='dark'] .kpi-icon-badge.amber {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}
+[data-theme='dark'] .kpi-icon-badge.indigo {
+  background: rgba(99, 102, 241, 0.22);
+  color: #a5b4fc;
+}
+
+.kpi-value {
+  margin: 12px 0 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.kpi-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Charts Section */
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.chart-card {
+  padding: 20px;
+}
+
+.chart-card-stage {
+  grid-column: span 7;
+}
+
+.chart-card-source {
+  grid-column: span 5;
+}
+
+.chart-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.chart-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--primary);
+}
+
+.chart-card-title h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.chart-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.chart-empty-state {
+  height: 270px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  padding: 20px;
+}
+
+.chart-empty-state p {
+  margin: 8px 0 2px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.chart-empty-state small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Interactive Bar Chart */
+.stage-chart-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.stage-chart-svg {
+  width: 100%;
+  height: 270px;
+  display: block;
+  overflow: visible;
+}
+
+.stage-bar-rect {
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.stage-bar-rect:hover {
+  opacity: 0.82;
+}
+
+.chart-tooltip-box {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  z-index: 5;
+}
+
+.chart-tooltip-box strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.chart-tooltip-box span {
+  display: block;
+  color: var(--text-secondary);
+}
+
+/* Interactive Donut Chart */
+.source-chart-body {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 250px;
+}
+
+.donut-wrap {
+  position: relative;
+  width: 190px;
+  height: 190px;
+  flex-shrink: 0;
+  margin: 0 auto;
+}
+
+.donut-svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.donut-segment {
+  cursor: pointer;
+  transition: opacity 0.15s ease, stroke-width 0.15s ease;
+}
+
+.donut-segment:hover {
+  opacity: 0.84;
+}
+
+.donut-center-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+}
+
+.donut-center-label strong {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.1;
+}
+
+.donut-center-label span {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.source-legend {
+  flex: 1;
+  width: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.source-legend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  font-size: 13px;
+}
+
+.source-legend-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.source-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.source-legend-count {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1200px) {
+  .kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .source-chart-body {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 960px) {
+  .chart-card-stage,
+  .chart-card-source {
+    grid-column: span 12;
+  }
+
+  .source-chart-body {
+    flex-direction: row;
+  }
+}
+
+@media (max-width: 640px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .source-chart-body {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 440px) {
+  .kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
