@@ -1,3 +1,7 @@
+import { addDaysToLocalISODate, toLocalISODate } from '../utils/formatters';
+
+export { addDaysToLocalISODate, toLocalISODate };
+
 export const FOLLOW_UP_TABS = [
   {
     key: 'overdue',
@@ -19,17 +23,8 @@ export const FOLLOW_UP_TABS = [
   },
 ];
 
-/**
- * Excluded lead stages that should never appear in Follow-ups.
- * Includes both 'Won' and 'Converted' (the CRM's closed-won stage) plus 'Lost'.
- */
 export const EXCLUDED_FOLLOW_UP_STAGES = ['Won', 'Converted', 'Lost'];
 
-/**
- * Relative day offsets applied to initial mock leads on first seed
- * so Overdue, Today, and Upcoming tabs always have realistic demo records
- * regardless of the current system date.
- */
 const INITIAL_FOLLOW_UP_DAY_OFFSETS = {
   'LD-1009': -3,
   'LD-1020': -2,
@@ -50,18 +45,6 @@ const INITIAL_FOLLOW_UP_DAY_OFFSETS = {
   'LD-1011': 5,
   'LD-1016': 6,
 };
-
-export function toLocalISODate(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-export function addDaysToLocalISODate(offsetDays, baseDate = new Date()) {
-  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + offsetDays);
-  return toLocalISODate(d);
-}
 
 export function seedInitialFollowUpDates(leads, baseDate = new Date()) {
   return leads.map((lead) => {
@@ -108,7 +91,7 @@ export function categorizeFollowUps(leads, baseDate = new Date()) {
     }
   });
 
-  // Sort oldest date first, then alphabetically by lead name for stable ordering
+  // Sort oldest date first, then alphabetically by lead name
   const sortOldestFirst = (a, b) => {
     const dateDiff = a.followUpDate.localeCompare(b.followUpDate);
     if (dateDiff !== 0) return dateDiff;

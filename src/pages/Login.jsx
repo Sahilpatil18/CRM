@@ -1,22 +1,26 @@
 import React, { useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import BrandLogo from '../components/BrandLogo';
-import ModalDialog from '../components/ModalDialog';
-import ThemeToggle from '../components/ThemeToggle';
+import BrandLogo from '../components/common/BrandLogo';
+import Button from '../components/common/Button';
+import Modal from '../components/common/Modal';
+import ThemeToggle from '../components/common/ThemeToggle';
 import {
   IconAlertCircle,
+  IconClock,
   IconEye,
   IconEyeOff,
   IconLock,
   IconMail,
-} from '../components/Icons';
+  IconShield,
+} from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { SESSION_DURATION_HOURS } from '../data/mockUsers';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Login() {
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, sessionExpiredNotice, clearSessionNotice, login } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -25,7 +29,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errors, setErrors] = useState({});
-  const [authError, setAuthError] = useState('');
+  const [authError, setAuthError] = useState(null);
   const [touched, setTouched] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,7 +41,7 @@ export default function Login() {
   const passwordRef = useRef(null);
 
   if (isAuthenticated) {
-    return <Navigate to="/leads" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
 
   const validateField = (name, value) => {
@@ -57,7 +61,8 @@ export default function Login() {
   const handleEmailChange = (e) => {
     const val = e.target.value;
     setEmail(val);
-    if (authError) setAuthError('');
+    if (authError) setAuthError(null);
+    if (sessionExpiredNotice) clearSessionNotice();
     if (errors.email) {
       setErrors((prev) => ({ ...prev, email: validateField('email', val) }));
     }
@@ -66,7 +71,8 @@ export default function Login() {
   const handlePasswordChange = (e) => {
     const val = e.target.value;
     setPassword(val);
-    if (authError) setAuthError('');
+    if (authError) setAuthError(null);
+    if (sessionExpiredNotice) clearSessionNotice();
     if (errors.password) {
       setErrors((prev) => ({ ...prev, password: validateField('password', val) }));
     }
@@ -95,23 +101,23 @@ export default function Login() {
       return;
     }
 
-    setAuthError('');
+    setAuthError(null);
     setSubmitting(true);
     setTimeout(() => {
       const result = login({ email, password, rememberMe });
       setSubmitting(false);
       if (!result.ok) {
-        setAuthError(result.error);
+        setAuthError({ code: result.code, message: result.error });
         if (passwordRef.current) passwordRef.current.focus();
         return;
       }
       showToast({
         title: `Welcome back, ${result.user.name}`,
-        message: `Signed in as ${result.user.role}.`,
+        message: `Signed in as ${result.user.role} (${SESSION_DURATION_HOURS}-hour session started).`,
         type: 'success',
       });
-      navigate('/leads', { replace: true });
-    }, 280);
+      navigate('/dashboard', { replace: true });
+    }, 260);
   };
 
   const handleForgotSubmit = (e) => {
@@ -132,7 +138,6 @@ export default function Login() {
 
   return (
     <div className="min-h-screen relative overflow-hidden bg-surface-bg text-ink-primary flex flex-col theme-transition">
-      {/* Decorative soft gradient shapes & subtle abstract illustration */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-36 -left-28 w-[440px] h-[440px] rounded-full bg-[#4F83CC]/15 blur-3xl"
@@ -140,10 +145,6 @@ export default function Login() {
       <div
         aria-hidden="true"
         className="pointer-events-none absolute top-1/3 -right-28 w-[420px] h-[420px] rounded-full bg-[#48B8A5]/15 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-32 left-1/4 w-[360px] h-[360px] rounded-full bg-[#EAF3FC] dark:bg-[#4F83CC]/10 blur-3xl"
       />
 
       {/* Top minimal bar */}
@@ -155,7 +156,6 @@ export default function Login() {
       {/* Centered Login Card */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-8">
         <div className="animate-fade-in w-full max-w-md rounded-3xl border border-line bg-surface-card shadow-card overflow-hidden relative">
-          {/* Subtle top gradient illustration strip */}
           <div
             aria-hidden="true"
             className="h-28 relative overflow-hidden bg-gradient-to-br from-[#EAF3FC] via-[#F2F7FD] to-[#E6F7F4] dark:from-[#28374B] dark:via-[#243244] dark:to-[#22393E] border-b border-line"
@@ -181,22 +181,47 @@ export default function Login() {
             </div>
           </div>
 
-          {/* Login Form Body */}
-          <div className="p-7 sm:p-9">
-            <div className="text-center mb-7">
+          <div className="p-7 sm:p-8">
+            <div className="text-center mb-6">
               <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink-primary">
                 Welcome Back
               </h1>
+              <p className="text-xs text-ink-secondary mt-1">
+                Sign in to access your PulseCRM workspace
+              </p>
             </div>
+
+            {sessionExpiredNotice && (
+              <div
+                role="alert"
+                className="mb-4 p-3 rounded-xl border border-[#F9DFBA] bg-[#FFF5E6] dark:bg-[#E09B3D]/15 dark:border-[#E09B3D]/35 flex items-start gap-2 text-xs font-medium text-[#9A5B13] dark:text-[#F4C47D]"
+              >
+                <IconClock className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>Your 12-hour session has expired. Please sign in again to continue.</span>
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
               {authError && (
                 <div
                   role="alert"
-                  className="p-3 rounded-xl border border-[#F5D0D1] bg-[#FDF0F0] dark:bg-[#D96B6E]/15 dark:border-[#D96B6E]/35 flex items-start gap-2 text-xs font-medium text-[#C03A3E] dark:text-[#F2A4A6]"
+                  className={`p-3.5 rounded-xl border flex items-start gap-2.5 text-xs font-medium ${
+                    authError.code === 'DEACTIVATED_USER'
+                      ? 'border-[#F2B8BA] bg-[#FDF0F0] text-[#A8383B] dark:bg-[#D96B6E]/20 dark:border-[#D96B6E]/40 dark:text-[#F6C2C3]'
+                      : 'border-[#F5D0D1] bg-[#FDF0F0] text-[#C03A3E] dark:bg-[#D96B6E]/15 dark:border-[#D96B6E]/35 dark:text-[#F2A4A6]'
+                  }`}
                 >
-                  <IconAlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{authError}</span>
+                  {authError.code === 'DEACTIVATED_USER' ? (
+                    <IconShield className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <IconAlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    {authError.code === 'DEACTIVATED_USER' && (
+                      <p className="font-bold mb-0.5">Account Deactivated</p>
+                    )}
+                    <p>{authError.message}</p>
+                  </div>
                 </div>
               )}
 
@@ -309,7 +334,9 @@ export default function Login() {
                     onChange={(e) => setRememberMe(e.target.checked)}
                     className="w-4 h-4 rounded border-line-strong text-brand-primary focus:ring-[#4F83CC]/30"
                   />
-                  <span className="text-xs font-medium text-ink-secondary">Remember Me</span>
+                  <span className="text-xs font-medium text-ink-secondary">
+                    Keep 12-hour session
+                  </span>
                 </label>
 
                 <button
@@ -325,12 +352,7 @@ export default function Login() {
                 </button>
               </div>
 
-              {/* Submit */}
-              <button
-                type="submit"
-                disabled={submitting}
-                className="btn-press w-full mt-2 py-3 px-4 rounded-xl bg-brand-primary hover:bg-brand-primaryHover text-white font-semibold text-sm shadow-soft hover:shadow-card disabled:opacity-70 flex items-center justify-center gap-2"
-              >
+              <Button type="submit" disabled={submitting} className="w-full py-3 mt-1">
                 {submitting ? (
                   <>
                     <span className="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
@@ -339,14 +361,13 @@ export default function Login() {
                 ) : (
                   <span>Login</span>
                 )}
-              </button>
+              </Button>
             </form>
           </div>
         </div>
       </main>
 
-      {/* Forgot Password Modal (UI Only) */}
-      <ModalDialog
+      <Modal
         open={forgotOpen}
         onClose={() => setForgotOpen(false)}
         title="Reset your password"
@@ -378,22 +399,15 @@ export default function Login() {
             )}
           </div>
           <div className="flex items-center justify-end gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={() => setForgotOpen(false)}
-              className="btn-press px-4 py-2 rounded-xl border border-line bg-surface-card hover:bg-surface-hover text-xs font-semibold text-ink-secondary"
-            >
+            <Button variant="secondary" size="sm" onClick={() => setForgotOpen(false)}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn-press px-4 py-2 rounded-xl bg-brand-primary hover:bg-brand-primaryHover text-white text-xs font-semibold shadow-soft"
-            >
+            </Button>
+            <Button type="submit" size="sm">
               Send Reset Link
-            </button>
+            </Button>
           </div>
         </form>
-      </ModalDialog>
+      </Modal>
     </div>
   );
 }

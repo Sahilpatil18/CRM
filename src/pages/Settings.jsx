@@ -1,15 +1,25 @@
 import React from 'react';
+import Button from '../components/common/Button';
+import Card from '../components/common/Card';
+import PageHeader from '../components/common/PageHeader';
+import { IconClock, IconMoon, IconSun } from '../components/common/Icons';
+import { useActivity } from '../context/ActivityContext';
 import { MOCK_USERS, useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
-import { IconMoon, IconSun } from '../components/Icons';
+import { formatDateTimeParts, formatRemainingSession } from '../utils/formatters';
 
 export default function Settings() {
   const { user, switchRole } = useAuth();
   const { theme, setTheme } = useTheme();
   const { resetLeads } = useLeads();
+  const { resetActivities } = useActivity();
   const { showToast } = useToast();
+
+  const loginParts = formatDateTimeParts(user?.loggedInAt);
+  const expiresParts = formatDateTimeParts(user?.expiresAt);
+  const remaining = formatRemainingSession(user?.expiresAt);
 
   const handleRoleSwitch = (nextRole) => {
     switchRole(nextRole);
@@ -22,24 +32,58 @@ export default function Settings() {
 
   const handleResetMockData = () => {
     resetLeads();
+    resetActivities();
     showToast({
-      title: 'Mock leads restored',
-      message: 'All 26 sample leads have been reset to their initial state.',
+      title: 'Mock CRM data restored',
+      message: 'Sample leads and activity timelines have been reset to their initial state.',
       type: 'success',
     });
   };
 
   return (
     <div className="animate-fade-in max-w-3xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-ink-primary">Settings</h1>
-        <p className="text-sm text-ink-secondary mt-0.5">
-          Customize your workspace appearance and test role-based CRM permissions.
-        </p>
-      </div>
+      <PageHeader
+        title="Settings"
+        subtitle="Customize your workspace appearance, inspect session status, and test role-based CRM permissions."
+      />
+
+      {/* 12-Hour Session Overview */}
+      <Card className="p-6 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-brand-accentSoft text-[#1E7C6C] dark:text-[#7CE0CF] flex items-center justify-center">
+              <IconClock className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-ink-primary">Active Session (12-Hour Policy)</h2>
+              <p className="text-xs text-ink-secondary">
+                Signed in as {user?.name} ({user?.role})
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-brand-secondary text-brand-primary">
+            {remaining} left
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+          <div className="p-3 rounded-xl border border-line bg-surface-muted/40">
+            <span className="text-ink-muted block">Signed In</span>
+            <strong className="text-ink-primary mt-0.5 block">
+              {loginParts.date} • {loginParts.time}
+            </strong>
+          </div>
+          <div className="p-3 rounded-xl border border-line bg-surface-muted/40">
+            <span className="text-ink-muted block">Session Expires (12h)</span>
+            <strong className="text-ink-primary mt-0.5 block">
+              {expiresParts.date} • {expiresParts.time}
+            </strong>
+          </div>
+        </div>
+      </Card>
 
       {/* Theme Preferences */}
-      <section className="rounded-2xl border border-line bg-surface-card p-6 shadow-card space-y-4">
+      <Card className="p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-ink-primary">Appearance</h2>
           <p className="text-xs text-ink-secondary mt-0.5">
@@ -86,14 +130,14 @@ export default function Settings() {
             </div>
           </button>
         </div>
-      </section>
+      </Card>
 
       {/* Role Switcher */}
-      <section className="rounded-2xl border border-line bg-surface-card p-6 shadow-card space-y-4">
+      <Card className="p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-ink-primary">Mock Role Simulator</h2>
           <p className="text-xs text-ink-secondary mt-0.5">
-            Preview how Admin and Sales roles experience leads visibility, filters, and delete actions.
+            Preview how Admin and Sales roles experience Dashboard, Leads, Pipeline, CSV export, and delete controls.
           </p>
         </div>
 
@@ -130,31 +174,27 @@ export default function Settings() {
                 </p>
                 <p className="text-[11px] text-ink-muted mt-1.5">
                   {roleKey === 'Admin'
-                    ? 'Views all leads, Assigned To filter, and Delete action.'
-                    : 'Views assigned leads only; Delete action hidden.'}
+                    ? 'Views all leads, Assigned To filter, Delete action, and overall stats.'
+                    : 'Views assigned leads only; auto-assigned on new leads; Delete hidden.'}
                 </p>
               </button>
             );
           })}
         </div>
-      </section>
+      </Card>
 
       {/* Reset Demo State */}
-      <section className="rounded-2xl border border-line bg-surface-card p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <Card className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-ink-primary">Mock Data State</h2>
           <p className="text-xs text-ink-secondary mt-0.5">
-            Restore the initial 26 mock sales leads in local React state.
+            Restore the initial 26 mock sales leads and activity logs in local React state.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleResetMockData}
-          className="btn-press px-4 py-2.5 rounded-xl border border-line bg-surface-card hover:bg-surface-hover text-xs font-semibold text-ink-primary shadow-sm self-start sm:self-auto"
-        >
-          Reset Sample Leads
-        </button>
-      </section>
+        <Button variant="secondary" size="sm" onClick={handleResetMockData}>
+          Reset Sample Data
+        </Button>
+      </Card>
     </div>
   );
 }

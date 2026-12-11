@@ -1,27 +1,26 @@
 import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import SummaryCard from '../components/SummaryCard';
-import StatusBadge from '../components/StatusBadge';
+import Button from '../components/common/Button';
+import Card from '../components/common/Card';
+import PageHeader from '../components/common/PageHeader';
+import SummaryCard from '../components/common/SummaryCard';
+import SourceDonutChart from '../components/dashboard/SourceDonutChart';
+import StageBarChart from '../components/dashboard/StageBarChart';
 import {
+  IconBarChart,
   IconCalendar,
-  IconCheckCircle,
-  IconClock,
+  IconCalendarPlus,
+  IconPieChart,
   IconPlus,
-  IconSparkles,
+  IconRupee,
   IconTrendingUp,
+  IconTrophy,
   IconUsers,
-} from '../components/Icons';
+} from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
-import { LEAD_STAGES } from '../data/mockLeads';
-
-function formatCurrencyINR(amount) {
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(amount || 0);
-}
+import { getSourceColor, LEAD_STAGES } from '../data/mockLeads';
+import { formatDisplayDate, formatINR } from '../utils/formatters';
 
 export default function Dashboard() {
   const { user, isAdmin } = useAuth();
@@ -33,186 +32,286 @@ export default function Dashboard() {
     return leads.filter((lead) => lead.assignedTo === user?.name);
   }, [leads, isAdmin, user?.name]);
 
-  const metrics = useMemo(() => {
-    const total = visibleLeads.length;
-    const newLeads = visibleLeads.filter((l) => l.stage === 'New').length;
-    const inProgress = visibleLeads.filter((l) =>
-      ['Contacted', 'Qualified', 'Proposal Sent', 'Negotiation'].includes(l.stage)
-    ).length;
-    const converted = visibleLeads.filter((l) => l.stage === 'Converted').length;
-    const pipelineValue = visibleLeads
-      .filter((l) => l.stage !== 'Lost')
-      .reduce((acc, item) => acc + (Number(item.expectedValue) || 0), 0);
+  const summary = useMemo(() => {
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth();
 
-    return { total, newLeads, inProgress, converted, pipelineValue };
-  }, [visibleLeads]);
+    let newThisMonth = 0;
+    let wonLeads = 0;
+    let lostLeads = 0;
+    let openPipelineValue = 0;
 
-  const stageCounts = useMemo(() => {
-    return LEAD_STAGES.map((stage) => {
-      const count = visibleLeads.filter((l) => l.stage === stage).length;
-      const pct = visibleLeads.length ? Math.round((count / visibleLeads.length) * 100) : 0;
-      return { stage, count, pct };
-    });
+    const stageMap = Object.fromEntries(
+      LEAD_STAGES.map((stage) => [stage, { stage, count: 0, totalValue: 0 }])
+    );
+    const sourceCounts = {};
+
+    for (const lead of visibleLeads) {
+      if (lead.dateAdded) {
+        const createdDate = new Date(
+          lead.dateAdded.length === 10 ? `${lead.dateAdded}T00:00:00` : lead.dateAdded
+        );
+        if (
+          !Number.isNaN(createdDate.getTime()) &&
+          createdDate.getFullYear() === currentYear &&
+          createdDate.getMonth() === currentMonth
+        ) {
+          newThisMonth += 1;
+        }
+      }
+
+      const numericVal = Number(lead.expectedValue);
+      const safeVal = Number.isFinite(numericVal) && numericVal > 0 ? numericVal : 0;
+
+      if (lead.stage === 'Won') {
+        wonLeads += 1;
+      } else if (lead.stage === 'Lost') {
+        lostLeads += 1;
+      } else {
+        openPipelineValue += safeVal;
+      }
+
+      if (stageMap[lead.stage]) {
+        stageMap[lead.stage].count += 1;
+        stageMap[lead.stage].totalValue += safeVal;
+      }
+
+      const src = (lead.source || 'Other').trim() || 'Other';
+      sourceCounts[src] = (sourceCounts[src] || 0) + 1;
+    }
+
+    const closedTotal = wonLeads + lostLeads;
+    const conversionRate =
+      closedTotal === 0 ? 0 : Number(((wonLeads / closedTotal) * 100).toFixed(1));
+
+    const leadsBySource = Object.entries(sourceCounts)
+      .map(([source, count], idx) => ({
+        source,
+        count,
+        color: getSourceColor(source, idx),
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    return {
+      totalLeads: visibleLeads.length,
+      newThisMonth,
+      wonLeads,
+      lostLeads,
+      conversionRate,
+      openPipelineValue,
+      leadsByStage: LEAD_STAGES.map((s) => stageMap[s]),
+      leadsBySource,
+    };
   }, [visibleLeads]);
 
   const upcomingFollowUps = useMemo(() => {
     return [...visibleLeads]
-      .filter((l) => l.stage !== 'Converted' && l.stage !== 'Lost' && l.followUpDate)
+      .filter((l) => l.stage !== 'Won' && l.stage !== 'Lost' && l.followUpDate)
       .sort((a, b) => a.followUpDate.localeCompare(b.followUpDate))
       .slice(0, 5);
   }, [visibleLeads]);
 
+  const monthLabel = new Date().toLocaleString('en-IN', {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const handleStageBarClick = (stage) => {
+    navigate(`/leads?stage=${encodeURIComponent(stage)}`);
+  };
+
   return (
     <div className="animate-fade-in space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink-primary">
-            Sales Dashboard
-          </h1>
-          <p className="text-sm text-ink-secondary mt-0.5">
-            {isAdmin
-              ? 'Overview of team-wide enquiries, pipeline value, and upcoming follow-ups.'
-              : `Pipeline summary for ${user?.name} (${metrics.total} assigned leads).`}
-          </p>
-        </div>
+      <PageHeader
+        title="Sales Dashboard"
+        subtitle={
+          isAdmin
+            ? `Overall CRM performance across all teams • ${monthLabel}`
+            : `Your sales performance (${user?.name}) • ${monthLabel}`
+        }
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => navigate('/pipeline')}>
+              Open Pipeline
+            </Button>
+            <Button variant="secondary" onClick={() => navigate('/leads')}>
+              View All Leads
+            </Button>
+            <Button onClick={() => navigate('/leads/new')}>
+              <IconPlus className="w-4 h-4" />
+              <span>Add New Lead</span>
+            </Button>
+          </>
+        }
+      />
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => navigate('/leads')}
-            className="btn-press px-4 py-2.5 rounded-xl border border-line bg-surface-card hover:bg-surface-hover text-sm font-semibold text-ink-primary shadow-sm"
-          >
-            View All Leads
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/leads/new')}
-            className="btn-press inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-primaryHover text-white text-sm font-semibold shadow-soft"
-          >
-            <IconPlus className="w-4 h-4" />
-            <span>Add New Lead</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Summary cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {/* 5 Required KPI Number Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         <SummaryCard
           title="Total Leads"
-          value={metrics.total}
-          subtitle={`Pipeline: ${formatCurrencyINR(metrics.pipelineValue)}`}
+          value={summary.totalLeads}
+          subtitle={isAdmin ? 'All team leads' : 'Assigned to you'}
           icon={IconUsers}
           tone="blue"
           onClick={() => navigate('/leads')}
         />
         <SummaryCard
-          title="New Leads"
-          value={metrics.newLeads}
-          subtitle="Awaiting initial outreach"
-          badgeText="Fresh"
-          icon={IconSparkles}
-          tone="indigo"
+          title="New This Month"
+          value={summary.newThisMonth}
+          subtitle={monthLabel}
+          icon={IconCalendarPlus}
+          tone="violet"
           onClick={() => navigate('/leads')}
         />
         <SummaryCard
-          title="In Progress"
-          value={metrics.inProgress}
-          subtitle="Contacted through negotiation"
-          icon={IconClock}
+          title="Won Leads"
+          value={summary.wonLeads}
+          subtitle="Closed-won deals"
+          icon={IconTrophy}
+          tone="emerald"
+          onClick={() => navigate('/leads?stage=Won')}
+        />
+        <SummaryCard
+          title="Conversion Rate"
+          value={`${summary.conversionRate}%`}
+          subtitle={`${summary.wonLeads} won / ${summary.wonLeads + summary.lostLeads} closed`}
+          icon={IconTrendingUp}
           tone="amber"
           onClick={() => navigate('/leads')}
         />
         <SummaryCard
-          title="Converted Leads"
-          value={metrics.converted}
-          subtitle={
-            metrics.total
-              ? `${Math.round((metrics.converted / metrics.total) * 100)}% conversion rate`
-              : '0% conversion rate'
-          }
-          icon={IconCheckCircle}
-          tone="teal"
-          onClick={() => navigate('/leads')}
+          title="Open Pipeline Value"
+          value={formatINR(summary.openPipelineValue)}
+          subtitle="Excludes Won & Lost"
+          icon={IconRupee}
+          tone="indigo"
+          onClick={() => navigate('/pipeline')}
         />
       </div>
 
-      {/* Stage breakdown & upcoming follow-ups */}
+      {/* Charts Section */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <section className="lg:col-span-7 rounded-2xl border border-line bg-surface-card p-6 shadow-card">
-          <div className="flex items-center justify-between mb-5">
-            <div>
-              <h2 className="text-base font-bold text-ink-primary">Pipeline by Stage</h2>
-              <p className="text-xs text-ink-secondary mt-0.5">
-                Distribution of leads across sales stages
+        <Card className="lg:col-span-7 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-brand-secondary text-brand-primary flex items-center justify-center">
+                <IconBarChart className="w-[18px] h-[18px]" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-ink-primary">Leads by Stage</h2>
+                <p className="text-xs text-ink-secondary">
+                  Click any stage bar to filter the Leads table
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {summary.totalLeads === 0 ? (
+            <div className="rounded-xl border border-dashed border-line bg-surface-muted/40 py-14 px-6 text-center">
+              <IconBarChart className="w-8 h-8 text-ink-muted mx-auto mb-2" />
+              <p className="text-sm font-semibold text-ink-primary">No leads yet</p>
+              <p className="text-xs text-ink-secondary mt-1">
+                Stage distribution will appear here once leads are added.
               </p>
             </div>
-            <IconTrendingUp className="w-5 h-5 text-brand-primary" />
+          ) : (
+            <StageBarChart
+              data={summary.leadsByStage}
+              onStageClick={handleStageBarClick}
+            />
+          )}
+        </Card>
+
+        <Card className="lg:col-span-5 p-6">
+          <div className="flex items-center gap-2.5 mb-5">
+            <div className="w-9 h-9 rounded-xl bg-brand-accentSoft text-[#1E7C6C] dark:text-[#7CE0CF] flex items-center justify-center">
+              <IconPieChart className="w-[18px] h-[18px]" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-ink-primary">Leads by Source</h2>
+              <p className="text-xs text-ink-secondary">
+                Breakdown by acquisition channel
+              </p>
+            </div>
           </div>
 
-          <div className="space-y-4">
-            {stageCounts.map(({ stage, count, pct }) => (
-              <div key={stage} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <StatusBadge stage={stage} />
-                  <span className="font-semibold text-ink-primary">
-                    {count} <span className="text-ink-muted font-normal">({pct}%)</span>
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#4F83CC] to-[#48B8A5] transition-all duration-500"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+          {summary.totalLeads === 0 ? (
+            <div className="rounded-xl border border-dashed border-line bg-surface-muted/40 py-14 px-6 text-center">
+              <IconPieChart className="w-8 h-8 text-ink-muted mx-auto mb-2" />
+              <p className="text-sm font-semibold text-ink-primary">No source data yet</p>
+              <p className="text-xs text-ink-secondary mt-1">
+                Lead sources will display here when leads exist.
+              </p>
+            </div>
+          ) : (
+            <SourceDonutChart
+              data={summary.leadsBySource}
+              totalLeads={summary.totalLeads}
+            />
+          )}
+        </Card>
+      </div>
 
-        <section className="lg:col-span-5 rounded-2xl border border-line bg-surface-card p-6 shadow-card flex flex-col">
-          <div className="flex items-center justify-between mb-4">
+      {/* Upcoming Follow-ups Quick List */}
+      <Card className="p-6">
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-brand-secondary text-brand-primary flex items-center justify-center">
+              <IconCalendar className="w-[18px] h-[18px]" />
+            </div>
             <div>
               <h2 className="text-base font-bold text-ink-primary">Upcoming Follow-ups</h2>
-              <p className="text-xs text-ink-secondary mt-0.5">
-                Next scheduled sales touchpoints
+              <p className="text-xs text-ink-secondary">
+                Next scheduled sales touchpoints (excluding Won & Lost)
               </p>
             </div>
-            <IconCalendar className="w-5 h-5 text-brand-accent" />
           </div>
+          <Button variant="secondary" size="sm" onClick={() => navigate('/follow-ups')}>
+            Open Follow-ups
+          </Button>
+        </div>
 
-          <div className="flex-1 divide-y divide-line">
-            {upcomingFollowUps.length === 0 ? (
-              <p className="text-sm text-ink-muted py-8 text-center">
-                No pending follow-ups scheduled.
-              </p>
-            ) : (
-              upcomingFollowUps.map((lead) => (
-                <div
-                  key={lead.id}
-                  className="py-3 flex items-center justify-between gap-3 hover:bg-surface-hover/60 -mx-2 px-2 rounded-xl transition-colors"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ink-primary truncate">{lead.name}</p>
-                    <p className="text-xs text-ink-secondary truncate">
-                      {lead.company} • {lead.assignedTo}
-                    </p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-xs font-semibold text-brand-primary">{lead.followUpDate}</p>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/leads/edit/${lead.id}`)}
-                      className="text-[11px] font-semibold text-ink-muted hover:text-brand-primary hover:underline mt-0.5"
-                    >
-                      Update
-                    </button>
-                  </div>
+        <div className="divide-y divide-line">
+          {upcomingFollowUps.length === 0 ? (
+            <p className="text-sm text-ink-muted py-6 text-center">
+              No pending follow-ups scheduled.
+            </p>
+          ) : (
+            upcomingFollowUps.map((lead) => (
+              <div
+                key={lead.id}
+                className="py-3 flex items-center justify-between gap-3 hover:bg-surface-hover/60 -mx-2 px-2 rounded-xl transition-colors"
+              >
+                <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/leads/${lead.id}`)}
+                    className="text-sm font-semibold text-ink-primary hover:text-brand-primary hover:underline truncate block text-left"
+                  >
+                    {lead.name}
+                  </button>
+                  <p className="text-xs text-ink-secondary truncate">
+                    {lead.company || 'Individual'} • {lead.assignedTo} • {lead.stage}
+                  </p>
                 </div>
-              ))
-            )}
-          </div>
-        </section>
-      </div>
+                <div className="text-right shrink-0">
+                  <p className="text-xs font-semibold text-brand-primary">
+                    {formatDisplayDate(lead.followUpDate)}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/leads/${lead.id}`)}
+                    className="text-[11px] font-semibold text-ink-muted hover:text-brand-primary hover:underline mt-0.5"
+                  >
+                    View Details
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </Card>
     </div>
   );
 }
