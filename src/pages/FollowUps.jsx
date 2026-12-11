@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import FollowUpCard from '../components/FollowUpCard';
-import FollowUpTabs from '../components/FollowUpTabs';
-import RescheduleModal from '../components/RescheduleModal';
-import { IconCalendarClock, IconCheckCircle } from '../components/Icons';
+import PageHeader from '../components/common/PageHeader';
+import FollowUpCard from '../components/followups/FollowUpCard';
+import FollowUpTabs from '../components/followups/FollowUpTabs';
+import RescheduleModal from '../components/followups/RescheduleModal';
+import { IconCalendarClock, IconCheckCircle } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
@@ -89,34 +90,26 @@ export default function FollowUps() {
 
   return (
     <div className="animate-fade-in space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink-primary">
-            Follow-ups
-          </h1>
-          <p className="text-sm text-ink-secondary mt-0.5">
-            Stay on top of your customer conversations.
-          </p>
-        </div>
+      <PageHeader
+        title="Follow-ups"
+        subtitle="Stay on top of your customer conversations (excludes Won & Lost leads)."
+        actions={
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-line bg-surface-card text-xs font-semibold text-ink-secondary shadow-sm">
+            <IconCalendarClock className="w-4 h-4 text-brand-primary" />
+            <span>
+              <strong className="text-ink-primary">{totalPending}</strong> scheduled{' '}
+              {totalPending === 1 ? 'follow-up' : 'follow-ups'}
+            </span>
+          </div>
+        }
+      />
 
-        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-line bg-surface-card text-xs font-semibold text-ink-secondary shadow-sm self-start sm:self-auto">
-          <IconCalendarClock className="w-4 h-4 text-brand-primary" />
-          <span>
-            <strong className="text-ink-primary">{totalPending}</strong> scheduled{' '}
-            {totalPending === 1 ? 'follow-up' : 'follow-ups'}
-          </span>
-        </div>
-      </div>
-
-      {/* Category Tabs (Overdue / Today / Upcoming) */}
       <FollowUpTabs
         activeTab={activeTab}
         onChangeTab={setActiveTab}
         counts={counts}
       />
 
-      {/* Active Tab Panel */}
       <section
         role="tabpanel"
         id={`followup-panel-${activeTab}`}
@@ -160,7 +153,6 @@ export default function FollowUps() {
         )}
       </section>
 
-      {/* Reschedule Date Picker Modal */}
       <RescheduleModal
         lead={reschedulingLead}
         open={Boolean(reschedulingLead)}

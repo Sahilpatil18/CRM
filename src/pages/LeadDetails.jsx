@@ -1,7 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import NotesSection from '../components/NotesSection';
-import StatusBadge from '../components/StatusBadge';
+import ActivityTimeline from '../components/activity/ActivityTimeline';
+import Badge from '../components/common/Badge';
+import Button from '../components/common/Button';
+import Card from '../components/common/Card';
+import LostReasonModal from '../components/common/LostReasonModal';
+import PageHeader from '../components/common/PageHeader';
+import NotesSection from '../components/notes/NotesSection';
 import {
   IconArrowLeft,
   IconBuilding,
@@ -9,108 +14,143 @@ import {
   IconEdit,
   IconMail,
   IconPhone,
-} from '../components/Icons';
+} from '../components/common/Icons';
+import { useActivity } from '../context/ActivityContext';
+import { useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
-
-function formatCurrencyINR(amount) {
-  if (amount === '' || amount === null || amount === undefined) return '—';
-  const num = Number(amount);
-  if (Number.isNaN(num)) return '—';
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(num);
-}
-
-function formatDate(isoDate) {
-  if (!isoDate) return '—';
-  const parsed = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  return parsed.toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
+import { useToast } from '../context/ToastContext';
+import { LEAD_STAGES } from '../data/mockLeads';
+import { formatDisplayDate, formatINR, isOverdueLead } from '../utils/formatters';
 
 export default function LeadDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { leads } = useLeads();
+  const { user, isAdmin } = useAuth();
+  const { leads, updateLead } = useLeads();
+  const { getActivitiesByLeadId } = useActivity();
+  const { showToast } = useToast();
+
+  const [showLostModal, setShowLostModal] = useState(false);
 
   const lead = useMemo(() => leads.find((item) => item.id === id) || null, [leads, id]);
 
-  if (!lead) {
+  const canViewLead = useMemo(() => {
+    if (!lead) return false;
+    if (isAdmin) return true;
+    return lead.assignedTo === user?.name;
+  }, [lead, isAdmin, user?.name]);
+
+  const leadActivities = useMemo(
+    () => (lead ? getActivitiesByLeadId(lead.id, lead) : []),
+    [lead, getActivitiesByLeadId]
+  );
+
+  if (!lead || !canViewLead) {
     return (
       <div className="animate-fade-in max-w-xl mx-auto mt-10 rounded-2xl border border-line bg-surface-card p-8 text-center shadow-card">
         <h1 className="text-xl font-bold text-ink-primary">Lead Not Found</h1>
         <p className="text-sm text-ink-secondary mt-2">
-          The requested lead record ({id}) could not be found in the current session.
+          {!lead
+            ? `The requested lead record (${id}) could not be found in the current session.`
+            : 'You do not have permission to view this lead.'}
         </p>
-        <button
-          type="button"
-          onClick={() => navigate('/leads')}
-          className="btn-press mt-5 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-primaryHover text-white text-sm font-semibold shadow-soft"
-        >
-          <IconArrowLeft className="w-4 h-4" />
-          <span>Back to Leads</span>
-        </button>
+        <div className="mt-5 flex items-center justify-center gap-3">
+          <Button variant="secondary" onClick={() => navigate('/leads')}>
+            <IconArrowLeft className="w-4 h-4" />
+            <span>Back to Leads</span>
+          </Button>
+          <Button onClick={() => navigate('/pipeline')}>Open Pipeline</Button>
+        </div>
       </div>
     );
   }
 
+  const overdue = isOverdueLead(lead);
+
+  const handleStageSelect = (nextStage) => {
+    if (nextStage === lead.stage) return;
+    if (nextStage === 'Lost') {
+      setShowLostModal(true);
+      return;
+    }
+    updateLead(lead.id, { stage: nextStage, lostReason: '' });
+    showToast({
+      title: 'Stage updated',
+      message: `${lead.name} moved to ${nextStage}.`,
+      type: 'success',
+    });
+  };
+
+  const handleConfirmLost = (reason) => {
+    updateLead(lead.id, { stage: 'Lost', lostReason: reason });
+    setShowLostModal(false);
+    showToast({
+      title: 'Lead marked as Lost',
+      message: `Saved lost reason for ${lead.name}.`,
+      type: 'success',
+    });
+  };
+
   return (
-    <div className="animate-fade-in max-w-5xl mx-auto space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <button
-            type="button"
-            onClick={() => navigate('/leads')}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary hover:text-brand-primary mb-2"
-          >
-            <IconArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Leads List</span>
-          </button>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink-primary">
-              {lead.name}
-            </h1>
-            <StatusBadge stage={lead.stage} />
-          </div>
-          <p className="text-xs text-ink-secondary mt-1">
-            {lead.id} • Added {formatDate(lead.dateAdded)}
-          </p>
-        </div>
+    <div className="animate-fade-in max-w-6xl mx-auto space-y-6">
+      <PageHeader
+        backLabel="Back to Leads List"
+        onBack={() => navigate('/leads')}
+        title={lead.name}
+        badge={<Badge stage={lead.stage} size="md" />}
+        subtitle={`${lead.id} • Added ${formatDisplayDate(lead.dateAdded)}`}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => navigate('/pipeline')}>
+              Pipeline Board
+            </Button>
+            <Button onClick={() => navigate(`/leads/edit/${lead.id}`)}>
+              <IconEdit className="w-4 h-4" />
+              <span>Edit Lead</span>
+            </Button>
+          </>
+        }
+      />
 
-        <button
-          type="button"
-          onClick={() => navigate(`/leads/edit/${lead.id}`)}
-          className="btn-press inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-primaryHover text-white text-sm font-semibold shadow-soft self-start sm:self-auto"
-        >
-          <IconEdit className="w-4 h-4" />
-          <span>Edit Lead</span>
-        </button>
-      </div>
+      {/* Lead Information Card */}
+      <Card className="p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-surface-muted/60 border border-line">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
+                Current Stage
+              </span>
+              <Badge stage={lead.stage} size="md" />
+            </div>
 
-      {/* Lead Details Card */}
-      <section className="rounded-2xl border border-line bg-surface-card p-6 shadow-card space-y-5 theme-transition">
-        <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-surface-muted/60 border border-line">
-          <div className="space-y-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              Current Stage
-            </span>
-            <div>
-              <StatusBadge stage={lead.stage} />
+            <div className="space-y-1">
+              <label
+                htmlFor="lead-detail-stage-select"
+                className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block"
+              >
+                Update Stage
+              </label>
+              <select
+                id="lead-detail-stage-select"
+                value={lead.stage}
+                onChange={(e) => handleStageSelect(e.target.value)}
+                className="px-3 py-1.5 rounded-xl border border-line-strong bg-surface-card text-xs font-semibold text-ink-primary focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none"
+              >
+                {LEAD_STAGES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
+
           <div className="text-left sm:text-right">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
               Expected Deal Value
             </span>
-            <p className="text-lg font-bold text-ink-primary">
-              {formatCurrencyINR(lead.expectedValue)}
+            <p className="text-xl font-bold text-ink-primary">
+              {formatINR(lead.expectedValue)}
             </p>
           </div>
         </div>
@@ -122,12 +162,17 @@ export default function LeadDetails() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="flex items-start gap-3 p-3.5 rounded-xl border border-line bg-surface-bg/60">
             <IconPhone className="w-4 h-4 text-brand-primary mt-0.5 shrink-0" />
-            <div>
+            <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Phone</p>
-              <p className="text-sm font-medium text-ink-primary mt-0.5">{lead.phone}</p>
+              <a
+                href={`tel:${lead.phone}`}
+                className="text-sm font-semibold text-brand-primary hover:underline mt-0.5 inline-block"
+              >
+                {lead.phone}
+              </a>
             </div>
           </div>
 
@@ -135,9 +180,16 @@ export default function LeadDetails() {
             <IconMail className="w-4 h-4 text-brand-primary mt-0.5 shrink-0" />
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Email</p>
-              <p className="text-sm font-medium text-ink-primary mt-0.5 truncate">
-                {lead.email || '—'}
-              </p>
+              {lead.email ? (
+                <a
+                  href={`mailto:${lead.email}`}
+                  className="text-sm font-semibold text-brand-primary hover:underline mt-0.5 truncate block"
+                >
+                  {lead.email}
+                </a>
+              ) : (
+                <p className="text-sm font-medium text-ink-primary mt-0.5">—</p>
+              )}
             </div>
           </div>
 
@@ -151,20 +203,35 @@ export default function LeadDetails() {
             </div>
           </div>
 
-          <div className="flex items-start gap-3 p-3.5 rounded-xl border border-line bg-surface-bg/60">
-            <IconCalendar className="w-4 h-4 text-brand-accent mt-0.5 shrink-0" />
+          <div
+            className={`flex items-start gap-3 p-3.5 rounded-xl border ${
+              overdue
+                ? 'border-[#F2B8BA] bg-[#FDF0F0]/60 dark:border-[#D96B6E]/40 dark:bg-[#D96B6E]/10'
+                : 'border-line bg-surface-bg/60'
+            }`}
+          >
+            <IconCalendar
+              className={`w-4 h-4 mt-0.5 shrink-0 ${
+                overdue ? 'text-[#D95357]' : 'text-brand-accent'
+              }`}
+            />
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                 Next Follow-up
               </p>
-              <p className="text-sm font-medium text-ink-primary mt-0.5">
-                {formatDate(lead.followUpDate)}
+              <p
+                className={`text-sm font-medium mt-0.5 ${
+                  overdue ? 'text-[#B83B3E] dark:text-[#F2A4A6] font-semibold' : 'text-ink-primary'
+                }`}
+              >
+                {lead.followUpDate ? formatDisplayDate(lead.followUpDate) : 'Not scheduled'}
+                {overdue ? ' (Overdue)' : ''}
               </p>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4 text-sm">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm pt-1">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Source</p>
             <p className="font-medium text-ink-primary mt-1">{lead.source}</p>
@@ -173,20 +240,38 @@ export default function LeadDetails() {
             <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Assigned To</p>
             <p className="font-medium text-ink-primary mt-1">{lead.assignedTo || 'Unassigned'}</p>
           </div>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Date Added</p>
+            <p className="font-medium text-ink-primary mt-1">{formatDisplayDate(lead.dateAdded)}</p>
+          </div>
         </div>
 
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mb-1.5">
-            Requirement Notes
+            Requirement Details
           </p>
           <div className="p-3.5 rounded-xl border border-line bg-surface-muted/40 text-sm text-ink-secondary leading-relaxed">
             {lead.requirement || 'No requirement details added yet.'}
           </div>
         </div>
-      </section>
+      </Card>
 
-      {/* Notes Section inside Lead Details */}
-      <NotesSection leadId={lead.id} leadName={lead.name} />
+      {/* Notes & Activity History 2-Column Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-6">
+          <NotesSection leadId={lead.id} leadName={lead.name} />
+        </div>
+        <div className="lg:col-span-6">
+          <ActivityTimeline activities={leadActivities} />
+        </div>
+      </div>
+
+      <LostReasonModal
+        open={showLostModal}
+        leadName={lead.name}
+        onClose={() => setShowLostModal(false)}
+        onConfirm={handleConfirmLost}
+      />
     </div>
   );
 }

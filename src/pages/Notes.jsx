@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import NoteCard from '../components/NoteCard';
-import NotesSection from '../components/NotesSection';
-import SearchBar from '../components/SearchBar';
-import StatusBadge from '../components/StatusBadge';
-import { IconEye, IconStickyNote } from '../components/Icons';
+import Badge from '../components/common/Badge';
+import PageHeader from '../components/common/PageHeader';
+import SearchBar from '../components/common/SearchBar';
+import NoteCard from '../components/notes/NoteCard';
+import NotesSection from '../components/notes/NotesSection';
+import { IconEye, IconStickyNote } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
 import { useNotes } from '../context/NotesContext';
@@ -57,24 +58,18 @@ export default function Notes() {
 
   return (
     <div className="animate-fade-in space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink-primary">
-            Notes
-          </h1>
-          <p className="text-sm text-ink-secondary mt-0.5">
-            Capture and review customer conversation history across your leads.
-          </p>
-        </div>
-
-        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-line bg-surface-card text-xs font-semibold text-ink-secondary shadow-sm self-start sm:self-auto">
-          <IconStickyNote className="w-4 h-4 text-brand-primary" />
-          <span>{recentVisibleNotes.length} total notes</span>
-        </div>
-      </div>
+      <PageHeader
+        title="Notes"
+        subtitle="Capture and review customer conversation history across your leads."
+        actions={
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-line bg-surface-card text-xs font-semibold text-ink-secondary shadow-sm">
+            <IconStickyNote className="w-4 h-4 text-brand-primary" />
+            <span>{recentVisibleNotes.length} total notes</span>
+          </div>
+        }
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Select lead & add/view lead notes */}
         <div className="lg:col-span-7 space-y-4">
           <div className="rounded-2xl border border-line bg-surface-card p-5 shadow-card theme-transition">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -105,7 +100,7 @@ export default function Notes() {
 
               {selectedLead && (
                 <div className="flex items-center gap-2.5 shrink-0">
-                  <StatusBadge stage={selectedLead.stage} />
+                  <Badge stage={selectedLead.stage} />
                   <button
                     type="button"
                     onClick={() => navigate(`/leads/${selectedLead.id}`)}
@@ -131,7 +126,6 @@ export default function Notes() {
           )}
         </div>
 
-        {/* Right: Recent Notes Feed across leads */}
         <section className="lg:col-span-5 rounded-2xl border border-line bg-surface-card p-5 sm:p-6 shadow-card space-y-4 theme-transition">
           <div>
             <h2 className="text-base font-bold text-ink-primary">Recent Notes Activity</h2>
