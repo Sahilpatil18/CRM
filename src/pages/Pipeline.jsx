@@ -7,14 +7,16 @@ import SearchBar from '../components/common/SearchBar';
 import { IconPlus } from '../components/common/Icons';
 import PipelineColumn from '../components/pipeline/PipelineColumn';
 import { useAuth } from '../context/AuthContext';
+import { useFollowUps } from '../context/FollowUpsContext';
 import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
-import { LEAD_STAGES, SALES_REPS } from '../data/mockLeads';
+import { LEAD_STAGES } from '../data/mockLeads';
 import { getApiErrorMessage } from '../services/api';
 
 export default function Pipeline() {
   const { user, isAdmin } = useAuth();
   const { leads, updateLead } = useLeads();
+  const { refreshCounts } = useFollowUps();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -25,13 +27,34 @@ export default function Pipeline() {
 
   const roleScopedLeads = useMemo(() => {
     if (isAdmin) return leads;
-    return leads.filter((lead) => lead.assignedTo === user?.name);
-  }, [leads, isAdmin, user?.name]);
+    return leads.filter((lead) =>
+      lead.assignedToId
+        ? String(lead.assignedToId) === String(user?.id)
+        : lead.assignedTo === user?.name
+    );
+  }, [leads, isAdmin, user?.id, user?.name]);
+
+  const assigneeOptions = useMemo(() => {
+    const map = new Map();
+    roleScopedLeads.forEach((lead) => {
+      if (lead.assignedTo && lead.assignedTo !== 'Unassigned') {
+        const key = String(lead.assignedToId || lead.assignedTo);
+        if (!map.has(key)) {
+          map.set(key, { value: key, label: lead.assignedTo });
+        }
+      }
+    });
+    return [...map.values()].sort((a, b) => a.label.localeCompare(b.label));
+  }, [roleScopedLeads]);
 
   const filteredLeads = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return roleScopedLeads.filter((lead) => {
-      if (isAdmin && assignedFilter !== 'All' && lead.assignedTo !== assignedFilter) {
+      if (
+        isAdmin &&
+        assignedFilter !== 'All' &&
+        String(lead.assignedToId || lead.assignedTo) !== assignedFilter
+      ) {
         return false;
       }
       if (q) {
@@ -77,6 +100,7 @@ export default function Pipeline() {
 
     try {
       await updateLead(draggedLead.id, { stage: targetStage, lostReason: '' });
+      void refreshCounts();
       showToast({
         title: 'Stage updated',
         message: `${draggedLead.name} moved to ${targetStage}.`,
@@ -97,6 +121,7 @@ export default function Pipeline() {
     try {
       await updateLead(lead.id, { stage: 'Lost', lostReason: reason });
       setPendingLostMove(null);
+      void refreshCounts();
       showToast({
         title: 'Lead marked as Lost',
         message: `Saved lost reason for ${lead.name}.`,
@@ -143,9 +168,9 @@ export default function Pipeline() {
               className="px-3.5 py-2.5 rounded-xl border border-line bg-surface-card text-sm text-ink-primary focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none"
             >
               <option value="All">All Sales Reps</option>
-              {SALES_REPS.map((rep) => (
-                <option key={rep} value={rep}>
-                  {rep}
+              {assigneeOptions.map((rep) => (
+                <option key={rep.value} value={rep.value}>
+                  {rep.label}
                 </option>
               ))}
             </select>

@@ -1,13 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { INITIAL_MOCK_LEADS, normalizeStage } from '../data/mockLeads';
-import { seedInitialFollowUpDates } from '../data/mockFollowUps';
-import { useActivity } from './ActivityContext';
+import { normalizeStage } from '../data/mockLeads';
 import { useAuth } from './AuthContext';
-import { formatDisplayDate } from '../utils/formatters';
-import { leadsApi, mapLeadFromApi, getApiErrorMessage } from '../services/api';
+import { followUpsApi, leadsApi, mapLeadFromApi, getApiErrorMessage } from '../services/api';
 
 const LeadsContext = createContext(null);
-const LEADS_STORAGE_KEY = 'crm_leads_v1';
 
 function normalizeLeadRecord(lead) {
   return {
@@ -16,33 +12,39 @@ function normalizeLeadRecord(lead) {
   };
 }
 
-function loadInitialLeads() {
-  try {
-    const saved = localStorage.getItem(LEADS_STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map(normalizeLeadRecord);
-      }
-    }
-  } catch {
-    // Ignore storage read errors and fall back to mock data
+function toBackendUpdatePayload(updates, resolvedAssignedTo) {
+  const payload = {};
+  if (updates.name !== undefined) payload.name = String(updates.name).trim();
+  if (updates.phone !== undefined) payload.phone = String(updates.phone).trim();
+  if (updates.email !== undefined) payload.email = updates.email ? String(updates.email).trim() : null;
+  if (updates.company !== undefined) payload.company = updates.company ? String(updates.company).trim() : null;
+  if (updates.source !== undefined) payload.source = updates.source;
+  if (updates.stage !== undefined) payload.stage = updates.stage;
+  if (updates.lostReason !== undefined || updates.lost_reason !== undefined) {
+    const rawReason = updates.lostReason ?? updates.lost_reason;
+    payload.lost_reason = updates.stage === 'Lost' ? (rawReason ? String(rawReason).trim() : null) : null;
   }
-  return seedInitialFollowUpDates(INITIAL_MOCK_LEADS).map(normalizeLeadRecord);
+  if (updates.expectedValue !== undefined || updates.expected_value !== undefined) {
+    const rawValue = updates.expectedValue ?? updates.expected_value;
+    payload.expected_value = rawValue === '' || rawValue === null ? 0 : Number(rawValue);
+  }
+  if (updates.followUpDate !== undefined || updates.follow_up_date !== undefined) {
+    const rawDate = updates.followUpDate ?? updates.follow_up_date;
+    payload.follow_up_date = rawDate ? String(rawDate).slice(0, 10) : null;
+  }
+  if (resolvedAssignedTo !== undefined) {
+    payload.assigned_to = resolvedAssignedTo || null;
+  }
+  if (updates.requirement !== undefined) {
+    payload.requirement = updates.requirement ? String(updates.requirement).trim() : null;
+  }
+  return payload;
 }
 
 export function LeadsProvider({ children }) {
-  const [leads, setLeads] = useState(loadInitialLeads);
-  const { recordActivity } = useActivity();
-  const { user } = useAuth();
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(LEADS_STORAGE_KEY, JSON.stringify(leads));
-    } catch {
-      // Ignore storage write failures
-    }
-  }, [leads]);
+  const [leads, setLeads] = useState([]);
+  const [loadingLeads, setLoadingLeads] = useState(false);
+  const { user, isAdmin } = useAuth();
 
   const fetchBackendLeads = useCallback(async () => {
     const response = await leadsApi.getBoard();
@@ -57,163 +59,176 @@ export function LeadsProvider({ children }) {
   }, []);
 
   const refreshLeads = useCallback(async () => {
-    const backendLeads = await fetchBackendLeads();
-    setLeads(backendLeads);
-    return backendLeads;
-  }, [fetchBackendLeads]);
+    if (!user?.token) {
+      setLeads([]);
+      return [];
+    }
+    setLoadingLeads(true);
+    try {
+      const backendLeads = await fetchBackendLeads();
+      setLeads(backendLeads);
+      return backendLeads;
+    } finally {
+      setLoadingLeads(false);
+    }
+  }, [user?.token, fetchBackendLeads]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user?.token) {
+      setLeads([]);
+      return undefined;
+    }
 
     let cancelled = false;
+    setLoadingLeads(true);
 
-    const loadBackendLeads = async () => {
-      try {
-        const backendLeads = await fetchBackendLeads();
+    fetchBackendLeads()
+      .then((backendLeads) => {
         if (!cancelled) {
           setLeads(backendLeads);
-          console.log('Backend leads loaded:', backendLeads.length);
         }
-      } catch (error) {
-        if (!cancelled) {
+      })
+      .catch((error) => {
+        if (!cancelled && error?.response?.status !== 401) {
           console.error('Backend leads fetch failed:', getApiErrorMessage(error));
         }
-      }
-    };
-
-    loadBackendLeads();
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLeads(false);
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [user, fetchBackendLeads]);
+  }, [user?.id, user?.token, fetchBackendLeads]);
 
-  const actorName = user?.name || 'Admin';
+  const resolveAssignedToId = useCallback(
+    (updates, currentLead = null) => {
+      if (!isAdmin) {
+        return currentLead?.assignedToId || (user?.id ? String(user.id) : null);
+      }
+      if (updates.assigned_to !== undefined) {
+        return updates.assigned_to ? String(updates.assigned_to) : null;
+      }
+      if (updates.assignedToId !== undefined) {
+        return updates.assignedToId ? String(updates.assignedToId) : null;
+      }
+      if (updates.assignedTo !== undefined) {
+        const candidate = String(updates.assignedTo || '').trim();
+        if (!candidate) return null;
+        if (candidate === String(user?.id) || candidate === user?.name) {
+          return String(user.id);
+        }
+        const byId = leads.find((l) => String(l.assignedToId) === candidate);
+        if (byId) return String(byId.assignedToId);
+        const byName = leads.find((l) => l.assignedTo === candidate && l.assignedToId);
+        if (byName) return String(byName.assignedToId);
+        return candidate;
+      }
+      return currentLead?.assignedToId ?? undefined;
+    },
+    [isAdmin, leads, user?.id, user?.name]
+  );
 
   const addLead = useCallback(
     async (leadInput) => {
-      let assignedTo = null;
-      if (leadInput.assignedTo === user?.name) {
-        assignedTo = user.id;
-      } else {
-        const selectedAssignee = leads.find(
-          (lead) =>
-            lead.assignedTo === leadInput.assignedTo &&
-            lead.assignedToId
-        );
-        if (!selectedAssignee) {
-          throw new Error('Could not resolve the selected assignee to a backend user.');
-        }
-        assignedTo = selectedAssignee.assignedToId;
-      }
-
-      const response = await leadsApi.create({ ...leadInput, assignedTo });
+      const assignedTo = resolveAssignedToId(leadInput);
+      const payload = toBackendUpdatePayload(leadInput, assignedTo);
+      const response = await leadsApi.create(payload);
       const created = normalizeLeadRecord(mapLeadFromApi(response.data));
       setLeads((prev) => [created, ...prev]);
       return created;
     },
-    [leads, user]
+    [resolveAssignedToId]
   );
 
   const updateLead = useCallback(
     async (id, updates) => {
-      const currentLead = leads.find((l) => l.id === id);
-      if (!currentLead) {
-        throw new Error('The lead could not be found in the current list.');
-      }
-      if (updates.stage === undefined) {
-        throw new Error('A pipeline stage is required to update a lead stage.');
+      const targetId = String(id);
+      const currentLead = leads.find((l) => String(l.id) === targetId);
+      const updateKeys = Object.keys(updates || {});
+      const isStageOnlyUpdate =
+        updateKeys.length > 0 &&
+        updateKeys.every((key) => key === 'stage' || key === 'lostReason' || key === 'lost_reason') &&
+        updates.stage !== undefined;
+
+      if (isStageOnlyUpdate) {
+        const previousLeads = leads;
+        const optimisticReason = updates.stage === 'Lost' ? (updates.lostReason || '') : '';
+        setLeads((prev) =>
+          prev.map((lead) =>
+            String(lead.id) === targetId
+              ? { ...lead, stage: updates.stage, lostReason: optimisticReason }
+              : lead
+          )
+        );
+        try {
+          const response = await leadsApi.updateStage(
+            targetId,
+            updates.stage,
+            updates.lostReason || ''
+          );
+          const updatedLead = normalizeLeadRecord(mapLeadFromApi(response.data));
+          setLeads((prev) =>
+            prev.map((lead) => (String(lead.id) === targetId ? updatedLead : lead))
+          );
+          return updatedLead;
+        } catch (error) {
+          setLeads(previousLeads);
+          throw error;
+        }
       }
 
-      const response = await leadsApi.updateStage(id, updates.stage, updates.lostReason || '');
+      const resolvedAssignedTo = resolveAssignedToId(updates, currentLead);
+      const payload = toBackendUpdatePayload(updates, resolvedAssignedTo);
+      const response = await leadsApi.update(targetId, payload);
       const updatedLead = normalizeLeadRecord(mapLeadFromApi(response.data));
-      setLeads((prev) => prev.map((lead) => (lead.id === id ? updatedLead : lead)));
+      setLeads((prev) => {
+        const exists = prev.some((lead) => String(lead.id) === targetId);
+        return exists
+          ? prev.map((lead) => (String(lead.id) === targetId ? updatedLead : lead))
+          : [updatedLead, ...prev];
+      });
       return updatedLead;
     },
-    [leads]
+    [leads, resolveAssignedToId]
   );
 
   const saveLead = useCallback(
-    async (id, updates) => {
-      const currentLead = leads.find((lead) => lead.id === id);
-      if (!currentLead) {
-        throw new Error('The lead could not be found in the current list.');
-      }
-
-      let assignedTo = currentLead.assignedToId || null;
-      if (updates.assignedTo !== currentLead.assignedTo) {
-        const selectedAssignee = leads.find(
-          (lead) =>
-            lead.assignedTo === updates.assignedTo &&
-            lead.assignedToId
-        );
-        if (!selectedAssignee) {
-          throw new Error('Could not resolve the selected assignee to a backend user.');
-        }
-        assignedTo = selectedAssignee.assignedToId;
-      }
-
-      const response = await leadsApi.update(id, { ...updates, assignedTo });
-      const updatedLead = normalizeLeadRecord(mapLeadFromApi(response.data));
-      setLeads((prev) =>
-        prev.map((lead) => (lead.id === id ? updatedLead : lead))
-      );
-      return updatedLead;
-    },
-    [leads]
+    async (id, updates) => updateLead(id, updates),
+    [updateLead]
   );
 
   const rescheduleFollowUp = useCallback(
-    (id, followUpDate) => {
-      const currentLead = leads.find((l) => l.id === id);
-      if (!currentLead) return null;
-      const updated = { ...currentLead, followUpDate };
-      setLeads((prev) => prev.map((lead) => (lead.id === id ? updated : lead)));
-      recordActivity({
-        leadId: id,
-        action: 'Follow-up Rescheduled',
-        description: `${actorName} rescheduled Follow-up Date to ${formatDisplayDate(followUpDate)}.`,
-        user: actorName,
-        oldValue: currentLead.followUpDate || 'None',
-        newValue: followUpDate || 'None',
-      });
-      return updated;
+    async (id, followUpDate) => {
+      const response = await followUpsApi.reschedule(id, followUpDate);
+      await refreshLeads();
+      return response.data;
     },
-    [leads, actorName, recordActivity]
+    [refreshLeads]
   );
 
   const markFollowUpDone = useCallback(
-    (id) => {
-      const currentLead = leads.find((l) => l.id === id);
-      if (!currentLead) return null;
-      const updated = { ...currentLead, followUpDate: '' };
-      setLeads((prev) => prev.map((lead) => (lead.id === id ? updated : lead)));
-      recordActivity({
-        leadId: id,
-        action: 'Follow-up Completed',
-        description: `${actorName} marked follow-up as done.`,
-        user: actorName,
-        oldValue: currentLead.followUpDate || 'None',
-        newValue: 'None',
-      });
-      return updated;
+    async (id) => {
+      const response = await followUpsApi.markDone(id);
+      await refreshLeads();
+      return response.data;
     },
-    [leads, actorName, recordActivity]
+    [refreshLeads]
   );
 
-  const deleteLead = useCallback((id) => {
-    setLeads((prev) => prev.filter((lead) => lead.id !== id));
+  const deleteLead = useCallback(async (id) => {
+    await leadsApi.remove(id);
+    setLeads((prev) => prev.filter((lead) => String(lead.id) !== String(id)));
   }, []);
 
-  const resetLeads = useCallback(() => {
-    const freshLeads = seedInitialFollowUpDates(INITIAL_MOCK_LEADS).map(normalizeLeadRecord);
-    setLeads(freshLeads);
-  }, []);
+  const resetLeads = useCallback(async () => refreshLeads(), [refreshLeads]);
 
   return (
     <LeadsContext.Provider
       value={{
         leads,
+        loadingLeads,
         refreshLeads,
         addLead,
         updateLead,

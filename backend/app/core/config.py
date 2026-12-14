@@ -40,6 +40,16 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def resolve_relative_sqlite_url(cls, value: str) -> str:
+        """Resolve relative SQLite URLs like `sqlite:///./crm.db` against BACKEND_DIR."""
+        cleaned = (value or "").strip()
+        if cleaned.startswith("sqlite:///./"):
+            rel_path = cleaned[len("sqlite:///./") :]
+            return f"sqlite:///{(BACKEND_DIR / rel_path).as_posix()}"
+        return cleaned
+
     @field_validator("SECRET_KEY")
     @classmethod
     def validate_secret_key(cls, value: str) -> str:

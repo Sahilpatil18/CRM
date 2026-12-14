@@ -87,7 +87,7 @@ export const authApi = {
 export const leadsApi = {
   list: (params) => apiClient.get('/leads', { params }),
   create: (payload) => apiClient.post('/leads', payload),
-  remove: (leadId) => apiClient.delete(`/leads/${leadId}`),
+  remove: (leadId) => apiClient.delete(`/leads/${encodeURIComponent(leadId)}`),
 
   // Existing lead-detail, pipeline, and export integration.
   getBoard: (params) => apiClient.get('/leads/board', { params }),
@@ -107,9 +107,9 @@ export const leadsApi = {
 };
 
 export const notesApi = {
-  listByLead: (leadId) => apiClient.get(`/leads/${leadId}/notes`),
+  listByLead: (leadId) => apiClient.get(`/leads/${encodeURIComponent(leadId)}/notes`),
   create: (leadId, content) =>
-    apiClient.post(`/leads/${leadId}/notes`, { content }),
+    apiClient.post(`/leads/${encodeURIComponent(leadId)}/notes`, { content }),
 };
 
 export const followUpsApi = {
@@ -117,11 +117,15 @@ export const followUpsApi = {
     apiClient.get('/follow-ups', { params: { tab } }),
   getCounts: () => apiClient.get('/follow-ups/counts'),
   reschedule: (leadId, followUpAt) =>
-    apiClient.patch(`/leads/${leadId}/follow-up`, {
+    apiClient.patch(`/leads/${encodeURIComponent(leadId)}/follow-up`, {
       follow_up_at: followUpAt,
     }),
   markDone: (leadId) =>
-    apiClient.patch(`/leads/${leadId}/follow-up/done`),
+    apiClient.patch(`/leads/${encodeURIComponent(leadId)}/follow-up/done`),
+};
+
+export const dashboardApi = {
+  summary: () => apiClient.get('/dashboard/summary'),
 };
 
 /**

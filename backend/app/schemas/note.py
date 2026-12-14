@@ -20,9 +20,9 @@ class NoteCreate(BaseModel):
 class NoteResponse(BaseModel):
     """Serialized note returned by Notes APIs."""
 
-    id: int
-    lead_id: int
-    user_id: int
+    id: str
+    lead_id: str
+    user_id: str
     content: str
     author_name: str
     created_at: datetime

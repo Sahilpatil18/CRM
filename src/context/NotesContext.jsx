@@ -28,7 +28,7 @@ function sortNewestFirst(list) {
   return [...list].sort((a, b) => {
     const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     if (timeDiff !== 0) return timeDiff;
-    return Number(b.id || 0) - Number(a.id || 0);
+    return String(b.id || '').localeCompare(String(a.id || ''));
   });
 }
 
@@ -47,21 +47,20 @@ export function NotesProvider({ children }) {
 
   const fetchNotesByLeadId = useCallback(
     async (leadId) => {
-      if (!isAuthenticated || !leadId) return [];
-      const numericId = Number(leadId);
-      if (!Number.isInteger(numericId) || numericId <= 0) return [];
+      const normalizedId = String(leadId || '').trim();
+      if (!isAuthenticated || !normalizedId) return [];
 
-      setLoadingLeadIds((prev) => ({ ...prev, [String(leadId)]: true }));
+      setLoadingLeadIds((prev) => ({ ...prev, [normalizedId]: true }));
       try {
-        const response = await notesApi.listByLead(numericId);
+        const response = await notesApi.listByLead(normalizedId);
         const mapped = sortNewestFirst((response.data || []).map(mapBackendNote));
         setNotes((prev) => {
-          const remaining = prev.filter((note) => String(note.leadId) !== String(numericId));
+          const remaining = prev.filter((note) => String(note.leadId) !== normalizedId);
           return sortNewestFirst([...mapped, ...remaining]);
         });
         return mapped;
       } finally {
-        setLoadingLeadIds((prev) => ({ ...prev, [String(leadId)]: false }));
+        setLoadingLeadIds((prev) => ({ ...prev, [normalizedId]: false }));
       }
     },
     [isAuthenticated]
@@ -70,24 +69,28 @@ export function NotesProvider({ children }) {
   const addNote = useCallback(
     async ({ leadId, description, authorName }) => {
       const trimmed = String(description || '').trim();
-      const numericId = Number(leadId);
-      if (!trimmed || !Number.isInteger(numericId) || numericId <= 0) {
+      const normalizedId = String(leadId || '').trim();
+      if (!trimmed || !normalizedId) {
         throw new Error('A valid lead and non-empty note content are required.');
       }
 
-      const response = await notesApi.create(numericId, trimmed);
+      const response = await notesApi.create(normalizedId, trimmed);
       const savedNote = mapBackendNote(response.data);
 
-      // Re-fetch notes from GET /api/leads/{lead_id}/notes so latest server state appears on top
-      await fetchNotesByLeadId(numericId);
+      // Re-fetch notes from GET /api/v1/leads/{lead_id}/notes so latest server state appears on top
+      await fetchNotesByLeadId(normalizedId);
 
       const resolvedAuthor = savedNote.authorName || authorName || 'Sales Executive';
       recordActivity({
-        leadId: numericId,
+        leadId: normalizedId,
         action: 'Note Added',
         description: `${resolvedAuthor} added a note.`,
         user: resolvedAuthor,
       });
+
+      window.dispatchEvent(
+        new CustomEvent('crm:lead-activity', { detail: { leadId: normalizedId } })
+      );
 
       return savedNote;
     },

@@ -275,6 +275,8 @@ class LeadListItem(BaseModel):
     created_by_name: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
+    lost_reason: Optional[str] = None
+    requirement: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

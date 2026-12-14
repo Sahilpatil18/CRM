@@ -8,7 +8,7 @@ from typing import Dict, Generator
 # Configure test-only environment BEFORE importing app modules so real `.env` / `crm.db` are untouched
 os.environ["SECRET_KEY"] = "pytest-only-jwt-secret-key-at-least-32-chars"
 os.environ["JWT_ALGORITHM"] = "HS256"
-os.environ["ACCESS_TOKEN_EXPIRE_MINUTES"] = "60"
+os.environ["ACCESS_TOKEN_EXPIRE_MINUTES"] = "720"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 
 import pytest

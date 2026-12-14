@@ -9,15 +9,15 @@ import {
   IconCheckCircle,
 } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
+import { useFollowUps } from '../context/FollowUpsContext';
 import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
 import {
   LEAD_SOURCES,
   LEAD_STAGES,
   LOST_REASONS,
-  SALES_REPS,
 } from '../data/mockLeads';
-import { getApiErrorMessage, leadsApi } from '../services/api';
+import { getApiErrorMessage, leadsApi, mapLeadFromApi } from '../services/api';
 import { sanitizePhone } from '../utils/formatters';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -27,13 +27,17 @@ export default function AddLead() {
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
-  const { leads, updateLead } = useLeads();
+  const { leads, refreshLeads, updateLead } = useLeads();
+  const { refreshCounts } = useFollowUps();
   const { showToast } = useToast();
 
-  const existingLead = useMemo(
-    () => (isEditMode ? leads.find((lead) => lead.id === id) : null),
+  const contextLead = useMemo(
+    () => (isEditMode ? leads.find((lead) => String(lead.id) === String(id)) : null),
     [isEditMode, leads, id]
   );
+  const [fetchedLead, setFetchedLead] = useState(null);
+  const [loadingLead, setLoadingLead] = useState(isEditMode && !contextLead);
+  const existingLead = contextLead || fetchedLead;
 
   const [assignees, setAssignees] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -54,7 +58,6 @@ export default function AddLead() {
 
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
-  const [saving, setSaving] = useState(false);
 
   const fieldRefs = {
     name: useRef(null),
@@ -66,7 +69,30 @@ export default function AddLead() {
   };
 
   useEffect(() => {
-    if (isEditMode || !isAdmin) return undefined;
+    if (!isEditMode || contextLead) {
+      setLoadingLead(false);
+      return undefined;
+    }
+    let active = true;
+    setLoadingLead(true);
+    leadsApi
+      .getById(id)
+      .then((res) => {
+        if (active) setFetchedLead(mapLeadFromApi(res.data));
+      })
+      .catch(() => {
+        if (active) setFetchedLead(null);
+      })
+      .finally(() => {
+        if (active) setLoadingLead(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isEditMode, id, contextLead]);
+
+  useEffect(() => {
+    if (!isAdmin) return undefined;
 
     let active = true;
 
@@ -81,7 +107,7 @@ export default function AddLead() {
 
         setAssignees(list);
 
-        if (list.length > 0) {
+        if (!isEditMode && list.length > 0) {
           setForm((previous) => ({
             ...previous,
             assignedTo:
@@ -113,9 +139,10 @@ export default function AddLead() {
           existingLead.expectedValue !== null
             ? String(existingLead.expectedValue)
             : '',
-        followUpDate: existingLead.followUpDate || '',
-        assignedTo:
-          existingLead.assignedTo || user?.name || SALES_REPS[0],
+        followUpDate: existingLead.followUpDate
+          ? String(existingLead.followUpDate).slice(0, 10)
+          : '',
+        assignedTo: String(existingLead.assignedToId || user?.id || ''),
         requirement: existingLead.requirement || '',
       });
 
@@ -132,9 +159,7 @@ export default function AddLead() {
         lostReason: '',
         expectedValue: '',
         followUpDate: '',
-        assignedTo: isAdmin
-          ? String(user?.id || '')
-          : String(user?.id || ''),
+        assignedTo: String(user?.id || ''),
         requirement: '',
       });
 
@@ -142,6 +167,16 @@ export default function AddLead() {
       setTouched({});
     }
   }, [isEditMode, existingLead, isAdmin, user?.id, user?.name]);
+
+  if (isEditMode && loadingLead && !existingLead) {
+    return (
+      <div className="animate-pulse max-w-4xl mx-auto mt-10 rounded-2xl border border-line bg-surface-card p-8 space-y-4 shadow-card">
+        <div className="h-6 w-48 rounded bg-surface-muted" />
+        <div className="h-4 w-72 rounded bg-surface-muted/80" />
+        <div className="h-32 w-full rounded-xl bg-surface-muted/60" />
+      </div>
+    );
+  }
 
   if (isEditMode && !existingLead) {
     return (
@@ -339,39 +374,52 @@ export default function AddLead() {
     }
 
     if (isEditMode) {
-      const payload = {
-        name: form.name.trim(),
-        phone: sanitizePhone(form.phone),
-        email: form.email.trim(),
-        company: form.company.trim(),
-        source: form.source,
-        stage: form.stage,
-        lostReason:
-          form.stage === 'Lost'
-            ? form.lostReason.trim()
-            : '',
-        expectedValue:
-          form.expectedValue === ''
-            ? 0
-            : Number(form.expectedValue),
-        followUpDate: form.followUpDate,
-        assignedTo: isAdmin
-          ? form.assignedTo
-          : existingLead?.assignedTo ||
-            user?.name ||
-            SALES_REPS[0],
-        requirement: form.requirement.trim(),
-      };
+      setSubmitting(true);
+      try {
+        const payload = {
+          name: form.name.trim(),
+          phone: sanitizePhone(form.phone),
+          email: form.email.trim(),
+          company: form.company.trim(),
+          source: form.source,
+          stage: form.stage,
+          lostReason:
+            form.stage === 'Lost'
+              ? form.lostReason.trim()
+              : '',
+          expectedValue:
+            form.expectedValue === ''
+              ? 0
+              : Number(form.expectedValue),
+          followUpDate: form.followUpDate,
+          assignedToId: isAdmin
+            ? form.assignedTo || null
+            : existingLead?.assignedToId || (user?.id ? String(user.id) : null),
+          requirement: form.requirement.trim(),
+        };
 
-      updateLead(id, payload);
+        await updateLead(id, payload);
+        await Promise.all([refreshLeads().catch(() => {}), refreshCounts()]);
 
-      showToast({
-        title: 'Lead updated',
-        message: `${payload.name} has been saved successfully.`,
-        type: 'success',
-      });
+        showToast({
+          title: 'Lead updated',
+          message: `${payload.name} has been saved successfully.`,
+          type: 'success',
+        });
 
-      navigate(`/leads/${id}`);
+        navigate(`/leads/${id}`);
+      } catch (error) {
+        showToast({
+          title: 'Failed to update lead',
+          message: getApiErrorMessage(
+            error,
+            'Could not save lead changes to the server.'
+          ),
+          type: 'error',
+        });
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -385,17 +433,21 @@ export default function AddLead() {
         company: form.company.trim() || null,
         source: form.source,
         stage: form.stage || 'New',
+        lost_reason: form.stage === 'Lost' ? form.lostReason.trim() || null : null,
+        expected_value:
+          form.expectedValue === '' ? 0 : Number(form.expectedValue),
         assigned_to: isAdmin
-          ? form.assignedTo
-            ? Number(form.assignedTo)
-            : null
+          ? form.assignedTo || null
           : user?.id
-            ? Number(user.id)
+            ? String(user.id)
             : null,
+        follow_up_date: form.followUpDate || null,
         follow_up_at: form.followUpDate || null,
+        requirement: form.requirement.trim() || null,
       };
 
       await leadsApi.create(apiPayload);
+      await Promise.all([refreshLeads().catch(() => {}), refreshCounts()]);
 
       showToast({
         title: 'Lead saved',
@@ -617,13 +669,18 @@ export default function AddLead() {
                     name="assignedTo"
                     label="Assigned To"
                     options={
-                      isEditMode
-                        ? SALES_REPS
-                        : assignees.length > 0
-                          ? assignees.map((representative) => ({
-                              value: String(representative.id),
-                              label: `${representative.name} (${representative.role})`,
-                            }))
+                      assignees.length > 0
+                        ? assignees.map((representative) => ({
+                            value: String(representative.id),
+                            label: `${representative.name} (${representative.role})`,
+                          }))
+                        : existingLead?.assignedToId
+                          ? [
+                              {
+                                value: String(existingLead.assignedToId),
+                                label: existingLead.assignedTo || 'Assigned Rep',
+                              },
+                            ]
                           : user?.id
                             ? [
                                 {
@@ -653,7 +710,7 @@ export default function AddLead() {
                 </div>
               )}
 
-              <div class="sm:col-span-2">
+              <div className="sm:col-span-2">
                 <label
                   htmlFor="lead-requirement"
                   className="block text-xs font-semibold text-ink-primary mb-1.5"

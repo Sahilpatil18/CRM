@@ -1,9 +1,12 @@
-from datetime import datetime, timezone
+"""SQLAlchemy 2 model for the `notes` table."""
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Text
+from datetime import datetime, timezone
+import uuid
+
+from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database import Base
+from app.database.base import Base
 
 
 class Note(Base):
@@ -11,15 +14,19 @@ class Note(Base):
 
     __tablename__ = "notes"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    lead_id: Mapped[int] = mapped_column(
-        Integer,
+    id: Mapped[str] = mapped_column(
+        String(64),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    lead_id: Mapped[str] = mapped_column(
+        String(64),
         ForeignKey("leads.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    user_id: Mapped[int] = mapped_column(
-        Integer,
+    user_id: Mapped[str] = mapped_column(
+        String(64),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
         index=True,

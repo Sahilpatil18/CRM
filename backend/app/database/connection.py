@@ -57,6 +57,7 @@ def init_db() -> None:
     # Import models here so SQLAlchemy registers every table on Base.metadata
     import app.models.activity  # noqa: F401
     import app.models.lead  # noqa: F401
+    import app.models.note  # noqa: F401
     import app.models.user  # noqa: F401
 
     Base.metadata.create_all(bind=engine)

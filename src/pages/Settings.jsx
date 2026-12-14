@@ -22,7 +22,15 @@ export default function Settings() {
   const remaining = formatRemainingSession(user?.expiresAt);
 
   const handleRoleSwitch = (nextRole) => {
-    switchRole(nextRole);
+    const result = switchRole(nextRole);
+    if (result && result.ok === false) {
+      showToast({
+        title: 'Role controlled by account',
+        message: result.message || 'Sign in with an Admin or Sales account to switch roles.',
+        type: 'error',
+      });
+      return;
+    }
     showToast({
       title: `Switched to ${nextRole} role`,
       message: `Now viewing workspace as ${MOCK_USERS[nextRole].name}.`,
@@ -30,12 +38,12 @@ export default function Settings() {
     });
   };
 
-  const handleResetMockData = () => {
-    resetLeads();
+  const handleResetMockData = async () => {
+    await resetLeads();
     resetActivities();
     showToast({
-      title: 'Mock CRM data restored',
-      message: 'Sample leads and activity timelines have been reset to their initial state.',
+      title: 'Workspace refreshed',
+      message: 'Leads and activity timelines have been reloaded from the server.',
       type: 'success',
     });
   };

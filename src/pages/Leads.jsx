@@ -18,6 +18,7 @@ import {
   IconUsers,
 } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
+import { useFollowUps } from '../context/FollowUpsContext';
 import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
 import { LEAD_SOURCES, LEAD_STAGES } from '../data/mockLeads';
@@ -49,6 +50,7 @@ function mapLeadForModal(lead) {
 export default function Leads() {
   const { user, isAdmin } = useAuth();
   const { leads: allLeads, refreshLeads } = useLeads();
+  const { refreshCounts } = useFollowUps();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -113,7 +115,7 @@ export default function Leads() {
       if (stageFilter && stageFilter !== 'All') params.stage = stageFilter;
       if (sourceFilter && sourceFilter !== 'All') params.source = sourceFilter;
       if (isAdmin && assignedFilter !== 'All') {
-        params.assigned_to = Number(assignedFilter);
+        params.assigned_to = assignedFilter;
       }
 
       const response = await leadsApi.list(params);
@@ -195,8 +197,12 @@ export default function Leads() {
     () =>
       isAdmin
         ? allLeads
-        : allLeads.filter((lead) => lead.assignedTo === user?.name),
-    [allLeads, isAdmin, user?.name]
+        : allLeads.filter((lead) =>
+            lead.assignedToId
+              ? String(lead.assignedToId) === String(user?.id)
+              : lead.assignedTo === user?.name
+          ),
+    [allLeads, isAdmin, user?.id, user?.name]
   );
 
   const summary = useMemo(() => {
@@ -242,7 +248,7 @@ export default function Leads() {
         search: debouncedSearch || undefined,
         stage: stageFilter === 'All' ? undefined : stageFilter,
         source: sourceFilter === 'All' ? undefined : sourceFilter,
-        assigned_to: assignedFilter === 'All' ? undefined : Number(assignedFilter),
+        assigned_to: assignedFilter === 'All' ? undefined : assignedFilter,
       };
       const response = await leadsApi.exportCsv(params);
       const objectUrl = URL.createObjectURL(response.data);
@@ -291,6 +297,7 @@ export default function Leads() {
           type: 'error',
         });
       });
+      void refreshCounts();
       if (pageLeads.length === 1 && currentPage > 1) {
         setCurrentPage((page) => Math.max(1, page - 1));
       } else {

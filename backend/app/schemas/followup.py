@@ -9,12 +9,12 @@ FollowUpTab = Literal["overdue", "today", "upcoming"]
 class FollowUpItem(BaseModel):
     """Lead follow-up item returned by GET /api/follow-ups."""
 
-    id: int
+    id: str
     name: str
     phone: str
     stage: str
     company: str | None = None
-    assigned_to: int | None = None
+    assigned_to: str | None = None
     assigned_to_name: str | None = None
     follow_up_at: datetime
 
@@ -47,5 +47,5 @@ class FollowUpDoneResponse(BaseModel):
     """Response returned after marking a lead follow-up as done."""
 
     message: str
-    lead_id: int
+    lead_id: str
     follow_up_at: None = None
