@@ -2,8 +2,7 @@ import React, { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import BrandLogo from '../common/BrandLogo';
 import { useAuth } from '../../context/AuthContext';
-import { useLeads } from '../../context/LeadsContext';
-import { categorizeFollowUps } from '../../data/mockFollowUps';
+import { useFollowUps } from '../../context/FollowUpsContext';
 import {
   IconCalendarClock,
   IconClose,
@@ -27,19 +26,15 @@ const NAV_ITEMS = [
 
 export default function Sidebar({ mobileOpen, onCloseMobile }) {
   const { user, isAdmin } = useAuth();
-  const { leads } = useLeads();
+  const { counts } = useFollowUps();
 
-  const followUpBadge = useMemo(() => {
-    const scopedLeads = isAdmin
-      ? leads
-      : leads.filter((lead) => lead.assignedTo === user?.name);
-    const buckets = categorizeFollowUps(scopedLeads);
-    const total = buckets.overdue.length + buckets.today.length + buckets.upcoming.length;
-    return {
-      total,
-      hasOverdue: buckets.overdue.length > 0,
-    };
-  }, [leads, isAdmin, user?.name]);
+  const followUpBadge = useMemo(
+    () => ({
+      total: counts.total_count,
+      hasOverdue: counts.overdue_count > 0,
+    }),
+    [counts.total_count, counts.overdue_count]
+  );
 
   const renderLinks = () => (
     <nav aria-label="Main navigation" className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">

@@ -18,3 +18,14 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Python / FastAPI backend
+backend/.venv/
+backend/.env
+backend/*.db
+*.db
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
