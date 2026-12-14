@@ -4,16 +4,26 @@ import Button from '../common/Button';
 import { IconAlertCircle, IconCheckCircle } from '../common/Icons';
 import { addDaysToLocalISODate, formatFollowUpDate, toLocalISODate } from '../../data/mockFollowUps';
 
-export default function RescheduleModal({ lead, open, onClose, onConfirm }) {
+export default function RescheduleModal({
+  lead,
+  open,
+  saving = false,
+  onClose,
+  onConfirm,
+}) {
   const [selectedDate, setSelectedDate] = useState('');
   const [error, setError] = useState('');
 
+  const currentIsoDate = lead
+    ? String(lead.follow_up_at || lead.followUpDate || '').slice(0, 10)
+    : '';
+
   useEffect(() => {
     if (open && lead) {
-      setSelectedDate(lead.followUpDate || toLocalISODate());
+      setSelectedDate(currentIsoDate || toLocalISODate());
       setError('');
     }
-  }, [open, lead]);
+  }, [open, lead, currentIsoDate]);
 
   if (!lead) return null;
 
@@ -26,27 +36,36 @@ export default function RescheduleModal({ lead, open, onClose, onConfirm }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!selectedDate) {
-      setError('Please select a new follow-up date.');
+    if (saving) return;
+    const trimmed = String(selectedDate || '').trim();
+    if (!trimmed || !/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      setError('Please select a valid follow-up date.');
       return;
     }
-    onConfirm(lead, selectedDate);
+    const parsed = new Date(`${trimmed}T00:00:00`);
+    if (Number.isNaN(parsed.getTime())) {
+      setError('Please enter a valid calendar date.');
+      return;
+    }
+    onConfirm(lead, trimmed);
   };
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
       title="Reschedule Follow-up"
       subtitle={`${lead.name}${lead.company ? ` • ${lead.company}` : ''}`}
       titleId="reschedule-followup-modal-title"
       maxWidthClass="max-w-md"
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="p-3.5 rounded-xl border border-line bg-surface-muted/50 flex items-center justify-between gap-2 text-xs">
           <span className="text-ink-secondary font-medium">Current Follow-up Date</span>
           <span className="font-bold text-ink-primary">
-            {formatFollowUpDate(lead.followUpDate)}
+            {formatFollowUpDate(currentIsoDate)}
           </span>
         </div>
 
@@ -60,12 +79,19 @@ export default function RescheduleModal({ lead, open, onClose, onConfirm }) {
           <input
             id="reschedule-date-input"
             type="date"
+            required
+            disabled={saving}
             value={selectedDate}
             onChange={(e) => {
               setSelectedDate(e.target.value);
               if (error) setError('');
             }}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-line-strong bg-surface-card text-sm text-ink-primary focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none"
+            aria-invalid={Boolean(error)}
+            className={`w-full px-3.5 py-2.5 rounded-xl border text-sm bg-surface-card text-ink-primary focus:outline-none focus:ring-2 disabled:opacity-60 ${
+              error
+                ? 'border-[#D95357] focus:border-[#D95357] focus:ring-[#D95357]/20'
+                : 'border-line-strong focus:border-brand-primary focus:ring-[#4F83CC]/20'
+            }`}
           />
           {error && (
             <p
@@ -89,11 +115,12 @@ export default function RescheduleModal({ lead, open, onClose, onConfirm }) {
                 <button
                   key={opt.label}
                   type="button"
+                  disabled={saving}
                   onClick={() => {
                     setSelectedDate(opt.date);
                     setError('');
                   }}
-                  className={`btn-press px-2.5 py-2 rounded-xl border text-xs font-semibold transition-all ${
+                  className={`btn-press px-2.5 py-2 rounded-xl border text-xs font-semibold transition-all disabled:opacity-60 ${
                     isSelected
                       ? 'border-brand-primary bg-brand-secondary text-brand-primary'
                       : 'border-line bg-surface-bg/70 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'
@@ -107,12 +134,12 @@ export default function RescheduleModal({ lead, open, onClose, onConfirm }) {
         </div>
 
         <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-line">
-          <Button variant="secondary" size="sm" onClick={onClose}>
+          <Button variant="secondary" size="sm" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" size="sm">
+          <Button type="submit" size="sm" disabled={saving}>
             <IconCheckCircle className="w-4 h-4" />
-            <span>Save Date</span>
+            <span>{saving ? 'Saving...' : 'Save Date'}</span>
           </Button>
         </div>
       </form>

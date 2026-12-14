@@ -1,10 +1,7 @@
 import React, { useMemo } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
+
 import BrandLogo from '../common/BrandLogo';
-import { useAuth } from '../../context/AuthContext';
-import { useLeads } from '../../context/LeadsContext';
-import { useToast } from '../../context/ToastContext';
-import { categorizeFollowUps } from '../../data/mockFollowUps';
 import {
   IconCalendarClock,
   IconClose,
@@ -16,12 +13,21 @@ import {
   IconUserPlus,
   IconUsers,
 } from '../common/Icons';
+import { useAuth } from '../../context/AuthContext';
+import { useLeads } from '../../context/LeadsContext';
+import { useToast } from '../../context/ToastContext';
+import { categorizeFollowUps } from '../../data/mockFollowUps';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: IconDashboard },
   { to: '/leads', label: 'Leads', icon: IconUsers },
   { to: '/pipeline', label: 'Pipeline Board', icon: IconKanban },
-  { to: '/follow-ups', label: 'Follow-ups', icon: IconCalendarClock, showBadge: true },
+  {
+    to: '/follow-ups',
+    label: 'Follow-ups',
+    icon: IconCalendarClock,
+    showBadge: true,
+  },
   { to: '/leads/new', label: 'Add Lead', icon: IconUserPlus },
   { to: '/notes', label: 'Notes', icon: IconStickyNote },
 ];
@@ -32,17 +38,26 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const followUpBadge = useMemo(() => {
-    const scopedLeads = isAdmin
-      ? leads
-      : leads.filter((lead) => lead.assignedTo === user?.name);
-    const buckets = categorizeFollowUps(scopedLeads);
-    const total = buckets.overdue.length + buckets.today.length + buckets.upcoming.length;
+  const followUpCounts = useMemo(() => {
+    const categorized = categorizeFollowUps(leads);
+    const total =
+      categorized.overdue.length +
+      categorized.today.length +
+      categorized.upcoming.length;
+
     return {
       total,
-      hasOverdue: buckets.overdue.length > 0,
+      hasOverdue: categorized.overdue.length > 0,
     };
-  }, [leads, isAdmin, user?.name]);
+  }, [leads]);
+
+  const followUpBadge = useMemo(
+    () => ({
+      total: followUpCounts.total,
+      hasOverdue: followUpCounts.hasOverdue,
+    }),
+    [followUpCounts]
+  );
 
   const handleLogout = () => {
     logout();
@@ -56,12 +71,17 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
   };
 
   const renderLinks = () => (
-    <nav aria-label="Main navigation" className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
+    <nav
+      aria-label="Main navigation"
+      className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto"
+    >
       <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/45">
         Workspace
       </p>
+
       {NAV_ITEMS.map((item) => {
         const Icon = item.icon;
+
         return (
           <NavLink
             key={item.to}
@@ -81,10 +101,12 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
                 <span className="flex items-center gap-3 min-w-0">
                   <Icon
                     className={`w-[18px] h-[18px] shrink-0 transition-transform duration-200 group-hover:scale-105 ${
-                      isActive ? 'text-white' : 'text-white/55 group-hover:text-white'
+                      isActive
+                        ? 'text-white'
+                        : 'text-white/55 group-hover:text-white'
                     }`}
                   />
-                  <span className="truncate">{item.label}</span>
+                  <span class="truncate">{item.label}</span>
                 </span>
 
                 {item.showBadge && followUpBadge.total > 0 && (
@@ -94,8 +116,8 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
                       isActive
                         ? 'bg-white/25 text-white'
                         : followUpBadge.hasOverdue
-                        ? 'bg-rose-400/20 text-rose-100 border border-rose-300/25'
-                        : 'bg-white/15 text-white/90'
+                          ? 'bg-rose-400/20 text-rose-100 border border-rose-300/25'
+                          : 'bg-white/15 text-white/90'
                     }`}
                   >
                     {followUpBadge.total}
@@ -126,13 +148,16 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
           <>
             <IconSettings
               className={`w-[18px] h-[18px] ${
-                isActive ? 'text-white' : 'text-white/55 group-hover:text-white'
+                isActive
+                  ? 'text-white'
+                  : 'text-white/55 group-hover:text-white'
               }`}
             />
             <span>Settings</span>
           </>
         )}
       </NavLink>
+
       <button
         type="button"
         onClick={handleLogout}
@@ -146,7 +171,6 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
 
   return (
     <>
-      {/* Desktop persistent sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-[#292A5A] bg-[#191A43] theme-transition">
         <div className="h-16 px-5 flex items-center border-b border-white/10">
           <BrandLogo light />
@@ -155,10 +179,11 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
         {renderFooter()}
       </aside>
 
-      {/* Mobile slide-over navigation drawer */}
       <div
         className={`fixed inset-0 z-40 lg:hidden transition-opacity duration-200 ${
-          mobileOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          mobileOpen
+            ? 'opacity-100 pointer-events-auto'
+            : 'opacity-0 pointer-events-none'
         }`}
         aria-hidden={!mobileOpen}
       >
@@ -166,9 +191,12 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
           className="fixed inset-0 bg-slate-900/35 backdrop-blur-[2px]"
           onClick={onCloseMobile}
         />
+
         <aside
           className={`fixed inset-y-0 left-0 w-72 max-w-[85vw] flex flex-col bg-[#191A43] border-r border-[#292A5A] shadow-modal transform transition-transform duration-250 ease-out ${
-            mobileOpen ? 'translate-x-0' : '-translate-x-full'
+            mobileOpen
+              ? 'translate-x-0'
+              : '-translate-x-full'
           }`}
         >
           <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
@@ -182,6 +210,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
               <IconClose className="w-4 h-4" />
             </button>
           </div>
+
           {renderLinks()}
           {renderFooter()}
         </aside>

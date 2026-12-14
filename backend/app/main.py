@@ -1,3 +1,4 @@
+
 """FastAPI application entry point for the Lead CRM backend."""
 
 from contextlib import asynccontextmanager
@@ -10,12 +11,13 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.database.connection import init_db
 
+
 settings = get_settings()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize SQLite database tables on application startup."""
+    """Initialize database tables on application startup."""
     init_db()
     yield
 
@@ -24,15 +26,16 @@ app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description=(
-        "Standalone FastAPI backend for the Lead CRM application supporting "
-        "Lead Detail & Editing, Activity History, Pipeline Board, Dashboard Summary, "
-        "and Excel-compatible UTF-8 BOM CSV Export with JWT role-based access control."
+        "Lead CRM backend API supporting Authentication, Lead Management, "
+        "Lead Detail & Editing, Activity History, Pipeline Board, Dashboard, "
+        "Notes, Follow-ups, and CSV Export with JWT role-based access control."
     ),
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
     lifespan=lifespan,
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -42,6 +45,7 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
+
 
 app.include_router(api_router, prefix="/api/v1")
 

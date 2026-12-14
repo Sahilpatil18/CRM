@@ -7,45 +7,64 @@ import NoteCard from '../components/notes/NoteCard';
 import NotesSection from '../components/notes/NotesSection';
 import { IconEye, IconStickyNote } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
-import { useLeads } from '../context/LeadsContext';
 import { useNotes } from '../context/NotesContext';
+import { getApiErrorMessage, leadsApi } from '../services/api';
 
 export default function Notes() {
   const { user, isAdmin } = useAuth();
-  const { leads } = useLeads();
   const { notes } = useNotes();
   const navigate = useNavigate();
 
-  const visibleLeads = useMemo(() => {
-    if (isAdmin) return leads;
-    return leads.filter((lead) => lead.assignedTo === user?.name);
-  }, [leads, isAdmin, user?.name]);
-
-  const leadsMap = useMemo(() => {
-    const map = new Map();
-    visibleLeads.forEach((lead) => map.set(lead.id, lead));
-    return map;
-  }, [visibleLeads]);
-
-  const [selectedLeadId, setSelectedLeadId] = useState(() => visibleLeads[0]?.id || '');
+  const [visibleLeads, setVisibleLeads] = useState([]);
+  const [loadingLeads, setLoadingLeads] = useState(true);
+  const [leadsError, setLeadsError] = useState('');
+  const [selectedLeadId, setSelectedLeadId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    if (visibleLeads.length === 0) {
-      setSelectedLeadId('');
-      return;
-    }
-    if (!leadsMap.has(selectedLeadId)) {
-      setSelectedLeadId(visibleLeads[0].id);
-    }
-  }, [visibleLeads, leadsMap, selectedLeadId]);
+    let active = true;
+    setLoadingLeads(true);
+    setLeadsError('');
+    leadsApi
+      .list({ page: 1, limit: 100 })
+      .then((res) => {
+        if (!active) return;
+        const items = Array.isArray(res.data?.items) ? res.data.items : [];
+        setVisibleLeads(items);
+        setSelectedLeadId((prev) => {
+          if (prev && items.some((l) => String(l.id) === String(prev))) {
+            return String(prev);
+          }
+          return items[0] ? String(items[0].id) : '';
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err?.response?.status !== 401) {
+          setLeadsError(getApiErrorMessage(err, 'Unable to load leads for notes.'));
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingLeads(false);
+      });
 
-  const selectedLead = leadsMap.get(selectedLeadId) || null;
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  const leadsMap = useMemo(() => {
+    const map = new Map();
+    visibleLeads.forEach((lead) => map.set(String(lead.id), lead));
+    return map;
+  }, [visibleLeads]);
+
+  const selectedLead = leadsMap.get(String(selectedLeadId)) || null;
 
   const recentVisibleNotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return notes.filter((note) => {
-      const lead = leadsMap.get(note.leadId);
+      const lead = leadsMap.get(String(note.leadId));
       if (!lead) return false;
       if (!q) return true;
       const haystack = [note.description, note.authorName, lead.name, lead.company]
@@ -83,14 +102,17 @@ export default function Notes() {
                 <select
                   id="notes-lead-selector"
                   value={selectedLeadId}
+                  disabled={loadingLeads}
                   onChange={(e) => setSelectedLeadId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-line-strong bg-surface-card text-sm font-medium text-ink-primary focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-line-strong bg-surface-card text-sm font-medium text-ink-primary focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none disabled:opacity-60"
                 >
-                  {visibleLeads.length === 0 ? (
+                  {loadingLeads ? (
+                    <option value="">Loading leads...</option>
+                  ) : visibleLeads.length === 0 ? (
                     <option value="">No leads available</option>
                   ) : (
                     visibleLeads.map((lead) => (
-                      <option key={lead.id} value={lead.id}>
+                      <option key={lead.id} value={String(lead.id)}>
                         {lead.name} {lead.company ? `— ${lead.company}` : ''}
                       </option>
                     ))
@@ -103,24 +125,34 @@ export default function Notes() {
                   <Badge stage={selectedLead.stage} />
                   <button
                     type="button"
-                    onClick={() => navigate(`/leads/${selectedLead.id}`)}
+                    onClick={() => navigate('/leads')}
                     className="btn-press inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-line bg-surface-bg hover:bg-surface-hover text-xs font-semibold text-ink-primary"
                   >
                     <IconEye className="w-3.5 h-3.5 text-brand-primary" />
-                    <span>Lead Details</span>
+                    <span>Leads List</span>
                   </button>
                 </div>
               )}
             </div>
+
+            {leadsError && (
+              <p role="alert" className="mt-2.5 text-xs font-medium text-[#C03A3E] dark:text-[#F2A4A6]">
+                {leadsError}
+              </p>
+            )}
           </div>
 
           {selectedLead ? (
             <NotesSection leadId={selectedLead.id} leadName={selectedLead.name} />
           ) : (
             <div className="rounded-2xl border border-line bg-surface-card p-8 text-center shadow-card">
-              <p className="text-sm font-semibold text-ink-primary">No lead selected</p>
+              <p className="text-sm font-semibold text-ink-primary">
+                {loadingLeads ? 'Loading leads...' : 'No lead selected'}
+              </p>
               <p className="text-xs text-ink-secondary mt-1">
-                Add a lead first to begin recording customer conversation notes.
+                {loadingLeads
+                  ? 'Fetching your leads from the database.'
+                  : 'Add a lead first to begin recording customer conversation notes.'}
               </p>
             </div>
           )}
@@ -151,13 +183,13 @@ export default function Notes() {
               </div>
             ) : (
               recentVisibleNotes.map((note) => {
-                const lead = leadsMap.get(note.leadId);
+                const lead = leadsMap.get(String(note.leadId));
                 return (
                   <NoteCard
                     key={note.id}
                     note={note}
                     leadBadge={lead ? { name: lead.name, company: lead.company } : null}
-                    onClickLead={lead ? () => navigate(`/leads/${lead.id}`) : null}
+                    onClickLead={lead ? () => setSelectedLeadId(String(lead.id)) : null}
                   />
                 );
               })

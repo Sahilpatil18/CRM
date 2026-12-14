@@ -1,85 +1,103 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { INITIAL_MOCK_NOTES } from '../data/mockNotes';
 import { useActivity } from './ActivityContext';
+import { useAuth } from './AuthContext';
+import { notesApi } from '../services/api';
 
 const NotesContext = createContext(null);
-const NOTES_STORAGE_KEY = 'crm_notes_v1';
 
-function normalizeNote(note) {
+function normalizeUtcTimestamp(value) {
+  if (!value) return new Date().toISOString();
+  const str = String(value);
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(str)) return `${str}Z`;
+  return str;
+}
+
+function mapBackendNote(apiNote) {
   return {
-    id: note.id || `NOTE-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    leadId: note.leadId,
-    description: note.description ?? note.text ?? '',
-    authorName: note.authorName ?? note.author ?? 'Sales Executive',
-    createdAt: note.createdAt ?? note.date ?? new Date().toISOString(),
+    id: apiNote.id,
+    leadId: apiNote.lead_id,
+    userId: apiNote.user_id,
+    description: apiNote.content ?? '',
+    authorName: apiNote.author_name ?? 'Sales Executive',
+    createdAt: normalizeUtcTimestamp(apiNote.created_at),
   };
 }
 
 function sortNewestFirst(list) {
-  return [...list].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  );
-}
-
-function loadInitialNotes() {
-  try {
-    const saved = localStorage.getItem(NOTES_STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) {
-        return sortNewestFirst(parsed.map(normalizeNote));
-      }
-    }
-  } catch {
-    // Ignore storage read errors and fall back to initial mock notes
-  }
-  return sortNewestFirst(INITIAL_MOCK_NOTES.map(normalizeNote));
+  return [...list].sort((a, b) => {
+    const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    if (timeDiff !== 0) return timeDiff;
+    return Number(b.id || 0) - Number(a.id || 0);
+  });
 }
 
 export function NotesProvider({ children }) {
-  const [notes, setNotes] = useState(loadInitialNotes);
+  const [notes, setNotes] = useState([]);
+  const [loadingLeadIds, setLoadingLeadIds] = useState({});
   const { recordActivity } = useActivity();
+  const { isAuthenticated } = useAuth();
 
   useEffect(() => {
-    try {
-      localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
-    } catch {
-      // Ignore storage write failures
+    if (!isAuthenticated) {
+      setNotes([]);
+      setLoadingLeadIds({});
     }
-  }, [notes]);
+  }, [isAuthenticated]);
+
+  const fetchNotesByLeadId = useCallback(
+    async (leadId) => {
+      if (!isAuthenticated || !leadId) return [];
+      const numericId = Number(leadId);
+      if (!Number.isInteger(numericId) || numericId <= 0) return [];
+
+      setLoadingLeadIds((prev) => ({ ...prev, [String(leadId)]: true }));
+      try {
+        const response = await notesApi.listByLead(numericId);
+        const mapped = sortNewestFirst((response.data || []).map(mapBackendNote));
+        setNotes((prev) => {
+          const remaining = prev.filter((note) => String(note.leadId) !== String(numericId));
+          return sortNewestFirst([...mapped, ...remaining]);
+        });
+        return mapped;
+      } finally {
+        setLoadingLeadIds((prev) => ({ ...prev, [String(leadId)]: false }));
+      }
+    },
+    [isAuthenticated]
+  );
 
   const addNote = useCallback(
-    ({ leadId, description, authorName }) => {
+    async ({ leadId, description, authorName }) => {
       const trimmed = String(description || '').trim();
-      if (!trimmed || !leadId) return null;
+      const numericId = Number(leadId);
+      if (!trimmed || !Number.isInteger(numericId) || numericId <= 0) {
+        throw new Error('A valid lead and non-empty note content are required.');
+      }
 
-      const resolvedAuthor = authorName || 'Sales Executive';
-      const newNote = {
-        id: `NOTE-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        leadId,
-        description: trimmed,
-        authorName: resolvedAuthor,
-        createdAt: new Date().toISOString(),
-      };
+      const response = await notesApi.create(numericId, trimmed);
+      const savedNote = mapBackendNote(response.data);
 
-      setNotes((prev) => sortNewestFirst([newNote, ...prev]));
+      // Re-fetch notes from GET /api/leads/{lead_id}/notes so latest server state appears on top
+      await fetchNotesByLeadId(numericId);
 
+      const resolvedAuthor = savedNote.authorName || authorName || 'Sales Executive';
       recordActivity({
-        leadId,
+        leadId: numericId,
         action: 'Note Added',
         description: `${resolvedAuthor} added a note.`,
         user: resolvedAuthor,
       });
 
-      return newNote;
+      return savedNote;
     },
-    [recordActivity]
+    [fetchNotesByLeadId, recordActivity]
   );
 
   const getNotesByLeadId = useCallback(
     (leadId) => {
       if (!leadId) return [];
-      return sortNewestFirst(notes.filter((note) => note.leadId === leadId));
+      return sortNewestFirst(notes.filter((note) => String(note.leadId) === String(leadId)));
     },
     [notes]
   );
@@ -88,8 +106,10 @@ export function NotesProvider({ children }) {
     <NotesContext.Provider
       value={{
         notes,
+        loadingLeadIds,
         addNote,
         getNotesByLeadId,
+        fetchNotesByLeadId,
       }}
     >
       {children}
