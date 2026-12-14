@@ -20,7 +20,7 @@ export default function SourceDonutChart({ data, totalLeads }) {
   }, []);
 
   return (
-    <div className="relative flex flex-col sm:flex-row items-center gap-6">
+    <div className="relative flex flex-col sm:flex-row items-center gap-4">
       {hovered && (
         <div className="absolute right-0 top-0 z-10 pointer-events-none rounded-xl border border-line bg-surface-card/95 backdrop-blur-sm px-3 py-2 shadow-soft text-xs space-y-0.5">
           <p className="font-bold text-ink-primary">{hovered.source}</p>
@@ -33,7 +33,7 @@ export default function SourceDonutChart({ data, totalLeads }) {
         </div>
       )}
 
-      <div className="relative w-44 h-44 shrink-0 flex items-center justify-center">
+      <div className="relative w-36 h-36 shrink-0 flex items-center justify-center">
         <svg
           viewBox="0 0 180 180"
           className="w-full h-full -rotate-90"
@@ -78,7 +78,7 @@ export default function SourceDonutChart({ data, totalLeads }) {
         </div>
       </div>
 
-      <ul className="w-full flex-1 space-y-2">
+      <ul className="w-full flex-1 space-y-1">
         {data.map((item) => {
           const pct = totalLeads > 0 ? Math.round((item.count / totalLeads) * 100) : 0;
           const isHovered = hovered?.source === item.source;
@@ -87,16 +87,29 @@ export default function SourceDonutChart({ data, totalLeads }) {
               key={item.source}
               onMouseEnter={() => setHovered(item)}
               onMouseLeave={() => setHovered(null)}
-              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-default ${
+              className={`flex items-center justify-between gap-2 px-2 py-1 rounded-xl text-xs transition-colors cursor-default ${
                 isHovered ? 'bg-surface-hover' : ''
               }`}
             >
-              <span className="flex items-center gap-2 min-w-0">
+              <span className="flex items-center gap-2 min-w-0 flex-1">
                 <span
                   className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: item.color }}
                 />
                 <span className="font-medium text-ink-primary truncate">{item.source}</span>
+              </span>
+              <span
+                className="w-16 h-1.5 rounded-full bg-[#e2e8f0] dark:bg-[#3B4556] overflow-hidden shrink-0"
+                role="progressbar"
+                aria-label={`${item.source} share of leads`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={pct}
+              >
+                <span
+                  className="block h-full rounded-full"
+                  style={{ width: `${pct}%`, backgroundColor: item.color }}
+                />
               </span>
               <span className="font-semibold text-ink-secondary shrink-0">
                 {item.count}{' '}

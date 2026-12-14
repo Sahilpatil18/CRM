@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
 import { LEAD_STAGES, SALES_REPS } from '../data/mockLeads';
+import { getApiErrorMessage } from '../services/api';
 
 export default function Pipeline() {
   const { user, isAdmin } = useAuth();
@@ -64,7 +65,7 @@ export default function Pipeline() {
     setDraggingLeadId(null);
   };
 
-  const handleDropLead = (leadId, targetStage) => {
+  const handleDropLead = async (leadId, targetStage) => {
     setDraggingLeadId(null);
     const draggedLead = roleScopedLeads.find((l) => l.id === leadId);
     if (!draggedLead || draggedLead.stage === targetStage) return;
@@ -74,24 +75,40 @@ export default function Pipeline() {
       return;
     }
 
-    updateLead(draggedLead.id, { stage: targetStage, lostReason: '' });
-    showToast({
-      title: 'Stage updated',
-      message: `${draggedLead.name} moved to ${targetStage}.`,
-      type: 'success',
-    });
+    try {
+      await updateLead(draggedLead.id, { stage: targetStage, lostReason: '' });
+      showToast({
+        title: 'Stage updated',
+        message: `${draggedLead.name} moved to ${targetStage}.`,
+        type: 'success',
+      });
+    } catch (error) {
+      showToast({
+        title: 'Unable to update stage',
+        message: getApiErrorMessage(error, 'Please try again.'),
+        type: 'error',
+      });
+    }
   };
 
-  const handleConfirmLost = (reason) => {
+  const handleConfirmLost = async (reason) => {
     if (!pendingLostMove) return;
     const { lead } = pendingLostMove;
-    updateLead(lead.id, { stage: 'Lost', lostReason: reason });
-    setPendingLostMove(null);
-    showToast({
-      title: 'Lead marked as Lost',
-      message: `Saved lost reason for ${lead.name}.`,
-      type: 'success',
-    });
+    try {
+      await updateLead(lead.id, { stage: 'Lost', lostReason: reason });
+      setPendingLostMove(null);
+      showToast({
+        title: 'Lead marked as Lost',
+        message: `Saved lost reason for ${lead.name}.`,
+        type: 'success',
+      });
+    } catch (error) {
+      showToast({
+        title: 'Unable to update stage',
+        message: getApiErrorMessage(error, 'Please try again.'),
+        type: 'error',
+      });
+    }
   };
 
   return (

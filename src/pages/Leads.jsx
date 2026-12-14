@@ -8,25 +8,25 @@ import SummaryCard from '../components/common/SummaryCard';
 import LeadDetailModal from '../components/leads/LeadDetailModal';
 import LeadsTable from '../components/leads/LeadsTable';
 import {
-  IconCheckCircle,
-  IconClock,
+  IconCalendarPlus,
   IconDownload,
   IconPlus,
-  IconSparkles,
+  IconTrophy,
   IconTrash,
+  IconTrendingUp,
   IconUsers,
 } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
 import { LEAD_SOURCES, LEAD_STAGES, SALES_REPS } from '../data/mockLeads';
-import { exportLeadsToCsv } from '../utils/csvExport';
+import { getApiErrorMessage, leadsApi } from '../services/api';
 
 const PAGE_SIZE = 20;
 
 export default function Leads() {
   const { user, isAdmin } = useAuth();
-  const { leads, deleteLead } = useLeads();
+  const { leads, deleteLead, refreshLeads } = useLeads();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -42,6 +42,7 @@ export default function Leads() {
   const [assignedFilter, setAssignedFilter] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
+  const [isExporting, setIsExporting] = useState(false);
 
   const [viewingLead, setViewingLead] = useState(null);
   const [deletingLead, setDeletingLead] = useState(null);
@@ -77,6 +78,17 @@ export default function Leads() {
       nextParams.set('stage', nextStage);
     }
     setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleSummaryCardClick = (nextStage) => {
+    handleStageFilterChange(nextStage);
+    void refreshLeads().catch((error) => {
+      showToast({
+        title: 'Unable to refresh leads',
+        message: getApiErrorMessage(error),
+        type: 'error',
+      });
+    });
   };
 
   // Scope leads by user role and ensure newest leads appear first
@@ -158,13 +170,43 @@ export default function Leads() {
     setCurrentPage(1);
   };
 
-  const handleExportCsv = () => {
-    const filename = exportLeadsToCsv(filteredLeads);
-    showToast({
-      title: 'CSV exported',
-      message: `Downloaded ${filteredLeads.length} ${filteredLeads.length === 1 ? 'lead' : 'leads'} to ${filename}.`,
-      type: 'success',
-    });
+  const handleExportCsv = async () => {
+    setIsExporting(true);
+    try {
+      const selectedAssignee = assignedFilter === 'All'
+        ? null
+        : leads.find((lead) => lead.assignedTo === assignedFilter);
+      const params = {
+        search: localSearch.trim() || undefined,
+        stage: stageFilter === 'All' ? undefined : stageFilter,
+        source: sourceFilter === 'All' ? undefined : sourceFilter,
+        assigned_to: selectedAssignee?.assignedToId || undefined,
+      };
+      const response = await leadsApi.exportCsv(params);
+      const objectUrl = URL.createObjectURL(response.data);
+      const link = document.createElement('a');
+      const disposition = response.headers['content-disposition'] || '';
+      const filename = disposition.match(/filename="?([^"]+)"?/i)?.[1]
+        || `leads-${new Date().toISOString().slice(0, 10)}.csv`;
+
+      link.href = objectUrl;
+      link.download = filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      showToast({
+        title: 'CSV exported',
+        message: `Downloaded ${filteredLeads.length} ${filteredLeads.length === 1 ? 'lead' : 'leads'} to ${filename}.`,
+        type: 'success',
+      });
+    } catch (error) {
+      showToast({
+        title: 'Unable to export CSV',
+        message: getApiErrorMessage(error, 'Please try again.'),
+        type: 'error',
+      });
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const confirmDelete = () => {
@@ -185,9 +227,13 @@ export default function Leads() {
         subtitle="Manage, filter, and export your sales enquiries (newest leads shown first)."
         actions={
           <>
-            <Button variant="secondary" onClick={handleExportCsv} disabled={filteredLeads.length === 0}>
+            <Button
+              variant="secondary"
+              onClick={handleExportCsv}
+              disabled={filteredLeads.length === 0 || isExporting}
+            >
               <IconDownload className="w-4 h-4" />
-              <span>Export CSV ({filteredLeads.length})</span>
+              <span>{isExporting ? 'Exporting...' : `Export CSV (${filteredLeads.length})`}</span>
             </Button>
             <Button onClick={() => navigate('/leads/new')}>
               <IconPlus className="w-4 h-4" />
@@ -205,27 +251,36 @@ export default function Leads() {
           subtitle={isAdmin ? 'All team enquiries' : 'Assigned to you'}
           icon={IconUsers}
           tone="blue"
+          colorful
+          compact
+          showSparkline={false}
           loading={isLoading}
-          onClick={() => handleStageFilterChange('All')}
+          onClick={() => handleSummaryCardClick('All')}
         />
         <SummaryCard
           title="New Leads"
           value={summary.fresh}
           subtitle="Needs first touchpoint"
           badgeText="New"
-          icon={IconSparkles}
-          tone="indigo"
+          icon={IconCalendarPlus}
+          tone="violet"
+          colorful
+          compact
+          showSparkline={false}
           loading={isLoading}
-          onClick={() => handleStageFilterChange('New')}
+          onClick={() => handleSummaryCardClick('New')}
         />
         <SummaryCard
           title="In Progress"
           value={summary.inProgress}
           subtitle="Contacted, Qualified & Proposal"
-          icon={IconClock}
+          icon={IconTrendingUp}
           tone="amber"
+          colorful
+          compact
+          showSparkline={false}
           loading={isLoading}
-          onClick={() => handleStageFilterChange('__IN_PROGRESS__')}
+          onClick={() => handleSummaryCardClick('__IN_PROGRESS__')}
         />
         <SummaryCard
           title="Won Leads"
@@ -235,10 +290,13 @@ export default function Leads() {
               ? `${Math.round((summary.won / summary.total) * 100)}% win rate`
               : '0% win rate'
           }
-          icon={IconCheckCircle}
-          tone="teal"
+          icon={IconTrophy}
+          tone="emerald"
+          colorful
+          compact
+          showSparkline={false}
           loading={isLoading}
-          onClick={() => handleStageFilterChange('Won')}
+          onClick={() => handleSummaryCardClick('Won')}
         />
       </div>
 

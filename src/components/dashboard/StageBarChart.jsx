@@ -8,8 +8,8 @@ export default function StageBarChart({ data, onStageClick }) {
   const maxCount = Math.max(1, ...data.map((d) => d.count));
   const yMax = Math.max(4, Math.ceil(maxCount / 2) * 2);
   const svgWidth = 560;
-  const svgHeight = 250;
-  const pad = { top: 22, right: 16, bottom: 36, left: 36 };
+  const svgHeight = 150;
+  const pad = { top: 14, right: 16, bottom: 26, left: 36 };
   const plotW = svgWidth - pad.left - pad.right;
   const plotH = svgHeight - pad.top - pad.bottom;
   const step = plotW / Math.max(1, data.length);
@@ -37,6 +37,37 @@ export default function StageBarChart({ data, onStageClick }) {
         role="img"
         aria-label="Bar chart of leads by stage"
       >
+        <defs>
+          <filter id="stage-bar-shadow" x="-25%" y="-25%" width="150%" height="175%">
+            <feDropShadow
+              dx="0"
+              dy="2"
+              stdDeviation="1.5"
+              floodColor="#334155"
+              floodOpacity="0.18"
+            />
+          </filter>
+          {data.map((item, index) => (
+            <linearGradient
+              key={item.stage}
+              id={`stage-gradient-${index}`}
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="1"
+            >
+              <stop
+                offset="0%"
+                stopColor={STAGE_CHART_COLORS[item.stage] || '#4F83CC'}
+                stopOpacity="0.82"
+              />
+              <stop
+                offset="100%"
+                stopColor={STAGE_CHART_COLORS[item.stage] || '#4F83CC'}
+              />
+            </linearGradient>
+          ))}
+        </defs>
         {ticks.map((tick) => {
           const y = pad.top + plotH - (tick / yMax) * plotH;
           return (
@@ -66,7 +97,6 @@ export default function StageBarChart({ data, onStageClick }) {
           const x = pad.left + index * step + (step - barWidth) / 2;
           const barHeight = item.count === 0 ? 0 : Math.max(6, (item.count / yMax) * plotH);
           const y = pad.top + plotH - barHeight;
-          const fill = STAGE_CHART_COLORS[item.stage] || '#4F83CC';
           const isActive = hovered?.stage === item.stage;
 
           return (
@@ -89,9 +119,10 @@ export default function StageBarChart({ data, onStageClick }) {
                 y={y}
                 width={barWidth}
                 height={barHeight}
-                rx="7"
-                ry="7"
-                fill={fill}
+                rx="6"
+                ry="6"
+                fill={`url(#stage-gradient-${index})`}
+                filter="url(#stage-bar-shadow)"
                 opacity={hovered && !isActive ? 0.65 : 1}
                 className="transition-all duration-200"
               />

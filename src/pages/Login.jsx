@@ -15,7 +15,6 @@ import {
 } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { SESSION_DURATION_HOURS } from '../data/mockUsers';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -85,7 +84,7 @@ export default function Login() {
     setErrors((prev) => ({ ...prev, [field]: msg }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const emailErr = validateField('email', email);
     const passwordErr = validateField('password', password);
@@ -103,9 +102,8 @@ export default function Login() {
 
     setAuthError(null);
     setSubmitting(true);
-    setTimeout(() => {
-      const result = login({ email, password, rememberMe });
-      setSubmitting(false);
+    try {
+      const result = await login({ email, password, rememberMe });
       if (!result.ok) {
         setAuthError({ code: result.code, message: result.error });
         if (passwordRef.current) passwordRef.current.focus();
@@ -113,11 +111,13 @@ export default function Login() {
       }
       showToast({
         title: `Welcome back, ${result.user.name}`,
-        message: `Signed in as ${result.user.role} (${SESSION_DURATION_HOURS}-hour session started).`,
+        message: `Signed in as ${result.user.role}.`,
         type: 'success',
       });
       navigate('/dashboard', { replace: true });
-    }, 260);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleForgotSubmit = (e) => {

@@ -11,6 +11,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
+import { getApiErrorMessage } from '../services/api';
 import {
   LEAD_SOURCES,
   LEAD_STAGES,
@@ -26,7 +27,7 @@ export default function AddLead() {
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
-  const { leads, addLead, updateLead } = useLeads();
+  const { leads, addLead, saveLead } = useLeads();
   const { showToast } = useToast();
 
   const existingLead = useMemo(
@@ -50,6 +51,7 @@ export default function AddLead() {
 
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
+  const [saving, setSaving] = useState(false);
 
   const fieldRefs = {
     name: useRef(null),
@@ -192,7 +194,7 @@ export default function AddLead() {
     setErrors((prev) => ({ ...prev, [field]: err }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const fieldsToCheck = ['name', 'phone', 'email', 'source', 'expectedValue', 'lostReason'];
     const nextErrors = {};
@@ -233,22 +235,33 @@ export default function AddLead() {
       requirement: form.requirement.trim(),
     };
 
-    if (isEditMode) {
-      updateLead(id, payload);
+    setSaving(true);
+    try {
+      if (isEditMode) {
+        await saveLead(id, payload);
+        showToast({
+          title: 'Lead updated',
+          message: `${payload.name} has been saved successfully.`,
+          type: 'success',
+        });
+        navigate(`/leads/${id}`);
+      } else {
+        const created = await addLead(payload);
+        showToast({
+          title: 'Lead created',
+          message: `${payload.name} has been added to your pipeline.`,
+          type: 'success',
+        });
+        navigate(`/leads/${created.id}`);
+      }
+    } catch (error) {
       showToast({
-        title: 'Lead updated',
-        message: `${payload.name} has been saved successfully.`,
-        type: 'success',
+        title: isEditMode ? 'Unable to update lead' : 'Unable to create lead',
+        message: getApiErrorMessage(error, 'Please try again.'),
+        type: 'error',
       });
-      navigate(`/leads/${id}`);
-    } else {
-      const created = addLead(payload);
-      showToast({
-        title: 'Lead created',
-        message: `${payload.name} has been added to your pipeline.`,
-        type: 'success',
-      });
-      navigate(`/leads/${created.id}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -448,9 +461,9 @@ export default function AddLead() {
           >
             Cancel
           </Button>
-          <Button type="submit">
+          <Button type="submit" disabled={saving}>
             <IconCheckCircle className="w-4 h-4" />
-            <span>{isEditMode ? 'Save Changes' : 'Save Lead'}</span>
+            <span>{saving ? 'Saving...' : isEditMode ? 'Save Changes' : 'Save Lead'}</span>
           </Button>
         </div>
       </form>

@@ -1,14 +1,16 @@
 import React, { useMemo } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import BrandLogo from '../common/BrandLogo';
 import { useAuth } from '../../context/AuthContext';
 import { useLeads } from '../../context/LeadsContext';
+import { useToast } from '../../context/ToastContext';
 import { categorizeFollowUps } from '../../data/mockFollowUps';
 import {
   IconCalendarClock,
   IconClose,
   IconDashboard,
   IconKanban,
+  IconLogout,
   IconSettings,
   IconStickyNote,
   IconUserPlus,
@@ -22,12 +24,13 @@ const NAV_ITEMS = [
   { to: '/follow-ups', label: 'Follow-ups', icon: IconCalendarClock, showBadge: true },
   { to: '/leads/new', label: 'Add Lead', icon: IconUserPlus },
   { to: '/notes', label: 'Notes', icon: IconStickyNote },
-  { to: '/settings', label: 'Settings', icon: IconSettings },
 ];
 
 export default function Sidebar({ mobileOpen, onCloseMobile }) {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, logout } = useAuth();
   const { leads } = useLeads();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
 
   const followUpBadge = useMemo(() => {
     const scopedLeads = isAdmin
@@ -41,9 +44,20 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
     };
   }, [leads, isAdmin, user?.name]);
 
+  const handleLogout = () => {
+    logout();
+    showToast({
+      title: 'Signed out',
+      message: 'You have been logged out of PulseCRM.',
+      type: 'success',
+    });
+    onCloseMobile();
+    navigate('/login', { replace: true });
+  };
+
   const renderLinks = () => (
     <nav aria-label="Main navigation" className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
-      <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+      <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/45">
         Workspace
       </p>
       {NAV_ITEMS.map((item) => {
@@ -57,8 +71,8 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
             className={({ isActive }) =>
               `group flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
                 isActive
-                  ? 'bg-brand-primary text-white shadow-soft'
-                  : 'text-ink-secondary hover:bg-brand-secondary/70 hover:text-brand-primary'
+                  ? 'bg-[#6250F5] text-white shadow-soft'
+                  : 'text-white/75 hover:bg-white/10 hover:text-white'
               }`
             }
           >
@@ -67,7 +81,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
                 <span className="flex items-center gap-3 min-w-0">
                   <Icon
                     className={`w-[18px] h-[18px] shrink-0 transition-transform duration-200 group-hover:scale-105 ${
-                      isActive ? 'text-white' : 'text-ink-muted group-hover:text-brand-primary'
+                      isActive ? 'text-white' : 'text-white/55 group-hover:text-white'
                     }`}
                   />
                   <span className="truncate">{item.label}</span>
@@ -80,8 +94,8 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
                       isActive
                         ? 'bg-white/25 text-white'
                         : followUpBadge.hasOverdue
-                        ? 'bg-[#FDF0F0] text-[#B83B3E] border border-[#F5D0D1] dark:bg-[#D96B6E]/25 dark:text-[#F6C2C3] dark:border-[#D96B6E]/40'
-                        : 'bg-brand-secondary text-brand-primary'
+                        ? 'bg-rose-400/20 text-rose-100 border border-rose-300/25'
+                        : 'bg-white/15 text-white/90'
                     }`}
                   >
                     {followUpBadge.total}
@@ -95,37 +109,50 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
     </nav>
   );
 
-  const renderRoleCard = () => (
-    <div className="p-4 m-3 rounded-2xl border border-line bg-surface-muted/60">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-ink-primary">Access Level</span>
-        <span
-          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-            isAdmin
-              ? 'bg-brand-secondary text-brand-primary'
-              : 'bg-brand-accentSoft text-[#1E7C6C] dark:text-[#7CE0CF]'
-          }`}
-        >
-          {user?.role || 'Sales'}
-        </span>
-      </div>
-      <p className="mt-1.5 text-[11px] leading-relaxed text-ink-secondary">
-        {isAdmin
-          ? 'Full visibility across all pipeline leads, rep filters, and delete controls.'
-          : 'Viewing your assigned enquiries. Add and update leads at any stage.'}
-      </p>
+  const renderFooter = () => (
+    <div className="px-3 py-3 border-t border-white/10 space-y-1">
+      <NavLink
+        to="/settings"
+        onClick={onCloseMobile}
+        className={({ isActive }) =>
+          `group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+            isActive
+              ? 'bg-[#6250F5] text-white shadow-soft'
+              : 'text-white/75 hover:bg-white/10 hover:text-white'
+          }`
+        }
+      >
+        {({ isActive }) => (
+          <>
+            <IconSettings
+              className={`w-[18px] h-[18px] ${
+                isActive ? 'text-white' : 'text-white/55 group-hover:text-white'
+              }`}
+            />
+            <span>Settings</span>
+          </>
+        )}
+      </NavLink>
+      <button
+        type="button"
+        onClick={handleLogout}
+        className="group flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+      >
+        <IconLogout className="w-[18px] h-[18px] text-white/55 group-hover:text-white" />
+        <span>Logout</span>
+      </button>
     </div>
   );
 
   return (
     <>
       {/* Desktop persistent sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-line bg-surface-card theme-transition">
-        <div className="h-16 px-5 flex items-center border-b border-line">
-          <BrandLogo />
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-[#292A5A] bg-[#191A43] theme-transition">
+        <div className="h-16 px-5 flex items-center border-b border-white/10">
+          <BrandLogo light />
         </div>
         {renderLinks()}
-        {renderRoleCard()}
+        {renderFooter()}
       </aside>
 
       {/* Mobile slide-over navigation drawer */}
@@ -140,23 +167,23 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
           onClick={onCloseMobile}
         />
         <aside
-          className={`fixed inset-y-0 left-0 w-72 max-w-[85vw] flex flex-col bg-surface-card border-r border-line shadow-modal transform transition-transform duration-250 ease-out ${
+          className={`fixed inset-y-0 left-0 w-72 max-w-[85vw] flex flex-col bg-[#191A43] border-r border-[#292A5A] shadow-modal transform transition-transform duration-250 ease-out ${
             mobileOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
-          <div className="h-16 px-5 flex items-center justify-between border-b border-line">
-            <BrandLogo />
+          <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
+            <BrandLogo light />
             <button
               type="button"
               onClick={onCloseMobile}
               aria-label="Close navigation menu"
-              className="btn-press p-2 rounded-xl text-ink-muted hover:text-ink-primary hover:bg-surface-muted"
+              className="btn-press p-2 rounded-xl text-white/55 hover:text-white hover:bg-white/10"
             >
               <IconClose className="w-4 h-4" />
             </button>
           </div>
           {renderLinks()}
-          {renderRoleCard()}
+          {renderFooter()}
         </aside>
       </div>
     </>

@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useToast } from '../../context/ToastContext';
 import BrandLogo from '../common/BrandLogo';
 import SearchBar from '../common/SearchBar';
 import ThemeToggle from '../common/ThemeToggle';
-import { IconBell, IconClock, IconLogout, IconMenu } from '../common/Icons';
+import { IconBell, IconClock, IconMenu } from '../common/Icons';
 import { formatRemainingSession } from '../../utils/formatters';
 
 const MOCK_NOTIFICATIONS = [
@@ -33,8 +32,7 @@ const MOCK_NOTIFICATIONS = [
 ];
 
 export default function Navbar({ onOpenMobileNav, searchQuery, onSearchChange }) {
-  const { user, isAdmin, logout } = useAuth();
-  const { showToast } = useToast();
+  const { user, isAdmin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -81,16 +79,6 @@ export default function Navbar({ onOpenMobileNav, searchQuery, onSearchChange })
 
   const markAllRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-  };
-
-  const handleLogout = () => {
-    logout();
-    showToast({
-      title: 'Signed out',
-      message: 'You have been logged out of PulseCRM.',
-      type: 'success',
-    });
-    navigate('/login', { replace: true });
   };
 
   return (
@@ -201,18 +189,6 @@ export default function Navbar({ onOpenMobileNav, searchQuery, onSearchChange })
             </span>
           </div>
         </div>
-
-        {/* Logout button */}
-        <button
-          type="button"
-          onClick={handleLogout}
-          aria-label="Log out"
-          title="Log out"
-          className="btn-press inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-line bg-surface-card hover:bg-[#FDF0F0] hover:border-[#F5D0D1] hover:text-[#B83B3E] dark:hover:bg-[#D96B6E]/15 dark:hover:border-[#D96B6E]/35 dark:hover:text-[#F2A4A6] text-xs font-semibold text-ink-secondary shadow-sm"
-        >
-          <IconLogout className="w-4 h-4" />
-          <span className="hidden md:inline">Logout</span>
-        </button>
       </div>
     </header>
   );

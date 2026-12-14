@@ -1,25 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { INITIAL_MOCK_LEADS, normalizeStage } from '../data/mockLeads';
-import { seedInitialFollowUpDates, toLocalISODate } from '../data/mockFollowUps';
+import { seedInitialFollowUpDates } from '../data/mockFollowUps';
 import { useActivity } from './ActivityContext';
 import { useAuth } from './AuthContext';
-import { formatDisplayDate, formatINR } from '../utils/formatters';
+import { formatDisplayDate } from '../utils/formatters';
+import { leadsApi, mapLeadFromApi, getApiErrorMessage } from '../services/api';
 
 const LeadsContext = createContext(null);
 const LEADS_STORAGE_KEY = 'crm_leads_v1';
-
-const FRIENDLY_FIELD_LABELS = {
-  name: 'Name',
-  phone: 'Phone',
-  email: 'Email',
-  company: 'Company',
-  source: 'Lead Source',
-  expectedValue: 'Expected Value',
-  followUpDate: 'Follow-up Date',
-  assignedTo: 'Assigned To',
-  requirement: 'Requirement',
-  lostReason: 'Lost Reason',
-};
 
 function normalizeLeadRecord(lead) {
   return {
@@ -56,105 +44,123 @@ export function LeadsProvider({ children }) {
     }
   }, [leads]);
 
+  const fetchBackendLeads = useCallback(async () => {
+    const response = await leadsApi.getBoard();
+    const stages = response.data?.stages || [];
+
+    return stages.flatMap((column) =>
+      (column.leads || [])
+        .map(mapLeadFromApi)
+        .filter(Boolean)
+        .map(normalizeLeadRecord)
+    );
+  }, []);
+
+  const refreshLeads = useCallback(async () => {
+    const backendLeads = await fetchBackendLeads();
+    setLeads(backendLeads);
+    return backendLeads;
+  }, [fetchBackendLeads]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    let cancelled = false;
+
+    const loadBackendLeads = async () => {
+      try {
+        const backendLeads = await fetchBackendLeads();
+        if (!cancelled) {
+          setLeads(backendLeads);
+          console.log('Backend leads loaded:', backendLeads.length);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.error('Backend leads fetch failed:', getApiErrorMessage(error));
+        }
+      }
+    };
+
+    loadBackendLeads();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, fetchBackendLeads]);
+
   const actorName = user?.name || 'Admin';
 
   const addLead = useCallback(
-    (leadInput) => {
-      const newId = `LD-${1001 + Math.floor(Math.random() * 8999)}`;
-      const today = toLocalISODate();
-      const stage = normalizeStage(leadInput.stage || 'New');
-      const created = {
-        ...leadInput,
-        id: newId,
-        stage,
-        dateAdded: leadInput.dateAdded || today,
-        createdAtTimestamp: Date.now(),
-        lostReason: stage === 'Lost' ? leadInput.lostReason || '' : '',
-      };
+    async (leadInput) => {
+      let assignedTo = null;
+      if (leadInput.assignedTo === user?.name) {
+        assignedTo = user.id;
+      } else {
+        const selectedAssignee = leads.find(
+          (lead) =>
+            lead.assignedTo === leadInput.assignedTo &&
+            lead.assignedToId
+        );
+        if (!selectedAssignee) {
+          throw new Error('Could not resolve the selected assignee to a backend user.');
+        }
+        assignedTo = selectedAssignee.assignedToId;
+      }
 
+      const response = await leadsApi.create({ ...leadInput, assignedTo });
+      const created = normalizeLeadRecord(mapLeadFromApi(response.data));
       setLeads((prev) => [created, ...prev]);
-
-      recordActivity({
-        leadId: created.id,
-        action: 'Lead Created',
-        description: `${actorName} created this lead.`,
-        user: actorName,
-      });
-
       return created;
     },
-    [actorName, recordActivity]
+    [leads, user]
   );
 
   const updateLead = useCallback(
-    (id, updates) => {
+    async (id, updates) => {
       const currentLead = leads.find((l) => l.id === id);
-      if (!currentLead) return null;
+      if (!currentLead) {
+        throw new Error('The lead could not be found in the current list.');
+      }
+      if (updates.stage === undefined) {
+        throw new Error('A pipeline stage is required to update a lead stage.');
+      }
 
-      const nextStage =
-        updates.stage !== undefined ? normalizeStage(updates.stage) : currentLead.stage;
-      const nextLostReason =
-        nextStage === 'Lost'
-          ? updates.lostReason !== undefined
-            ? updates.lostReason
-            : currentLead.lostReason || ''
-          : '';
-
-      const updatedLead = {
-        ...currentLead,
-        ...updates,
-        stage: nextStage,
-        lostReason: nextLostReason,
-      };
-
+      const response = await leadsApi.updateStage(id, updates.stage, updates.lostReason || '');
+      const updatedLead = normalizeLeadRecord(mapLeadFromApi(response.data));
       setLeads((prev) => prev.map((lead) => (lead.id === id ? updatedLead : lead)));
-
-      // Record granular, friendly activity history entries
-      if (updates.stage !== undefined && currentLead.stage !== nextStage) {
-        const lostNote =
-          nextStage === 'Lost' && nextLostReason ? ` (Reason: ${nextLostReason})` : '';
-        recordActivity({
-          leadId: id,
-          action: 'Stage Changed',
-          description: `${actorName} changed stage from ${currentLead.stage} to ${nextStage}${lostNote}.`,
-          user: actorName,
-        });
-      }
-
-      const changedFields = Object.keys(FRIENDLY_FIELD_LABELS).filter((field) => {
-        if (updates[field] === undefined) return false;
-        const oldVal = currentLead[field] ?? '';
-        const newVal = updatedLead[field] ?? '';
-        return String(oldVal) !== String(newVal);
-      });
-
-      if (changedFields.length === 1) {
-        const field = changedFields[0];
-        const label = FRIENDLY_FIELD_LABELS[field];
-        const formatVal = (val) => {
-          if (field === 'expectedValue') return formatINR(val);
-          if (field === 'followUpDate') return val ? formatDisplayDate(val) : 'None';
-          return val || 'Empty';
-        };
-        recordActivity({
-          leadId: id,
-          action: 'Lead Updated',
-          description: `${actorName} updated ${label} from ${formatVal(currentLead[field])} to ${formatVal(updatedLead[field])}.`,
-          user: actorName,
-        });
-      } else if (changedFields.length > 1) {
-        const labels = changedFields.map((f) => FRIENDLY_FIELD_LABELS[f]).join(', ');
-        recordActivity({
-          leadId: id,
-          action: 'Lead Updated',
-          description: `Lead information was updated (${labels}) by ${actorName}.`,
-          user: actorName,
-        });
-      }
-
       return updatedLead;
     },
-    [leads, actorName, recordActivity]
+    [leads]
+  );
+
+  const saveLead = useCallback(
+    async (id, updates) => {
+      const currentLead = leads.find((lead) => lead.id === id);
+      if (!currentLead) {
+        throw new Error('The lead could not be found in the current list.');
+      }
+
+      let assignedTo = currentLead.assignedToId || null;
+      if (updates.assignedTo !== currentLead.assignedTo) {
+        const selectedAssignee = leads.find(
+          (lead) =>
+            lead.assignedTo === updates.assignedTo &&
+            lead.assignedToId
+        );
+        if (!selectedAssignee) {
+          throw new Error('Could not resolve the selected assignee to a backend user.');
+        }
+        assignedTo = selectedAssignee.assignedToId;
+      }
+
+      const response = await leadsApi.update(id, { ...updates, assignedTo });
+      const updatedLead = normalizeLeadRecord(mapLeadFromApi(response.data));
+      setLeads((prev) =>
+        prev.map((lead) => (lead.id === id ? updatedLead : lead))
+      );
+      return updatedLead;
+    },
+    [leads]
   );
 
   const rescheduleFollowUp = useCallback(
@@ -168,6 +174,8 @@ export function LeadsProvider({ children }) {
         action: 'Follow-up Rescheduled',
         description: `${actorName} rescheduled Follow-up Date to ${formatDisplayDate(followUpDate)}.`,
         user: actorName,
+        oldValue: currentLead.followUpDate || 'None',
+        newValue: followUpDate || 'None',
       });
       return updated;
     },
@@ -185,6 +193,8 @@ export function LeadsProvider({ children }) {
         action: 'Follow-up Completed',
         description: `${actorName} marked follow-up as done.`,
         user: actorName,
+        oldValue: currentLead.followUpDate || 'None',
+        newValue: 'None',
       });
       return updated;
     },
@@ -204,8 +214,10 @@ export function LeadsProvider({ children }) {
     <LeadsContext.Provider
       value={{
         leads,
+        refreshLeads,
         addLead,
         updateLead,
+        saveLead,
         rescheduleFollowUp,
         markFollowUpDone,
         deleteLead,
