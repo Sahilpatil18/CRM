@@ -106,6 +106,8 @@ def serialize_lead_list_item(lead: Lead) -> LeadListItem:
         created_by_name=lead.creator.name if lead.creator else None,
         created_at=lead.created_at,
         updated_at=lead.updated_at,
+        lost_reason=lead.lost_reason,
+        requirement=lead.requirement,
     )
 
 
@@ -182,6 +184,13 @@ def create_lead(
 
         assigned_to = current_user.id
 
+    normalized_follow_up_at = _normalize_follow_up_at(payload.follow_up_at)
+    resolved_follow_up_date = payload.follow_up_date
+    if normalized_follow_up_at is None and resolved_follow_up_date is not None:
+        normalized_follow_up_at = _normalize_follow_up_at(resolved_follow_up_date)
+    elif normalized_follow_up_at is not None and resolved_follow_up_date is None:
+        resolved_follow_up_date = normalized_follow_up_at.date()
+
     lead = Lead(
         name=payload.name,
         email=payload.email,
@@ -190,8 +199,8 @@ def create_lead(
         source=payload.source,
         stage=payload.stage,
         expected_value=payload.expected_value,
-        follow_up_date=payload.follow_up_date,
-        follow_up_at=_normalize_follow_up_at(payload.follow_up_at),
+        follow_up_date=resolved_follow_up_date,
+        follow_up_at=normalized_follow_up_at,
         assigned_to=assigned_to,
         created_by=current_user.id,
         lost_reason=payload.lost_reason if payload.stage == "Lost" else None,
@@ -339,6 +348,11 @@ def update_lead(
     stage_changed = old_stage != target_stage
     lead.stage = target_stage
     lead.lost_reason = target_lost_reason
+
+    if "follow_up_date" in fields_set and "follow_up_at" not in fields_set:
+        lead.follow_up_at = _normalize_follow_up_at(lead.follow_up_date)
+    elif "follow_up_at" in fields_set and "follow_up_date" not in fields_set:
+        lead.follow_up_date = lead.follow_up_at.date() if lead.follow_up_at else None
 
     if stage_changed or changes:
         lead.updated_at = datetime.now(timezone.utc)

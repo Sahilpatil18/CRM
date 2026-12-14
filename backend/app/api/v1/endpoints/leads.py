@@ -9,8 +9,10 @@ from app.database.connection import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.lead import (
+    DeleteLeadResponse,
     LeadBoardResponse,
     LeadCreate,
+    LeadListResponse,
     LeadResponse,
     LeadStageUpdate,
     LeadUpdate,
@@ -18,6 +20,38 @@ from app.schemas.lead import (
 from app.services import lead_service
 
 router = APIRouter(prefix="/leads", tags=["Leads & Pipeline"])
+
+
+@router.get(
+    "",
+    response_model=LeadListResponse,
+    summary="List Leads",
+    description=(
+        "Return paginated leads ordered newest first with search, stage, source, "
+        "and Admin-only assigned_to filtering."
+    ),
+)
+def get_leads(
+    search: Optional[str] = Query(default=None, max_length=120),
+    stage: Optional[str] = Query(default=None, max_length=40),
+    source: Optional[str] = Query(default=None, max_length=60),
+    assigned_to: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> LeadListResponse:
+    """Return paginated leads according to authenticated user role."""
+    return lead_service.list_leads(
+        db,
+        current_user=current_user,
+        search=search,
+        stage=stage,
+        source=source,
+        assigned_to=assigned_to,
+        page=page,
+        limit=limit,
+    )
 
 
 @router.post(
@@ -147,4 +181,23 @@ def update_lead_stage(
         lead_id=lead_id,
         payload=payload,
         current_user=current_user,
+    )
+
+
+@router.delete(
+    "/{lead_id}",
+    response_model=DeleteLeadResponse,
+    summary="Delete Lead",
+    description="Delete a lead by ID. Restricted to Admin users.",
+)
+def delete_lead(
+    lead_id: str = Path(..., description="Unique lead identifier, e.g. LD-1001"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DeleteLeadResponse:
+    """Delete a lead (Admin only)."""
+    return lead_service.delete_lead(
+        db,
+        current_user=current_user,
+        lead_id=lead_id,
     )

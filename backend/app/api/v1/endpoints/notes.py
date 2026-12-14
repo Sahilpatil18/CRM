@@ -1,24 +1,26 @@
-from fastapi import APIRouter, Depends, status
+"""Lead Notes endpoints (read-only conversation notes per lead)."""
+
+from fastapi import APIRouter, Depends, Path, status
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.database.connection import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.note import NoteCreate, NoteResponse
 from app.services.note_service import add_note, get_notes_for_lead
 
-router = APIRouter(prefix="/api/leads/{lead_id}/notes", tags=["Notes"])
+router = APIRouter(prefix="/leads/{lead_id}/notes", tags=["Notes"])
 
 
 @router.post(
     "",
     response_model=NoteResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Add a note to a lead",
+    summary="Add Lead Note",
 )
 def create_lead_note(
-    lead_id: int,
     payload: NoteCreate,
+    lead_id: str = Path(..., description="Lead ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> NoteResponse:
@@ -29,10 +31,10 @@ def create_lead_note(
 @router.get(
     "",
     response_model=list[NoteResponse],
-    summary="Get all notes for a lead (newest first)",
+    summary="List Lead Notes",
 )
 def list_lead_notes(
-    lead_id: int,
+    lead_id: str = Path(..., description="Lead ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[NoteResponse]:

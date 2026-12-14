@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Depends, Query
+"""Follow-ups scheduling and completion endpoints."""
+
+from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.database.connection import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.followup import (
@@ -23,44 +25,44 @@ router = APIRouter(tags=["Follow-ups"])
 
 
 @router.get(
-    "/api/follow-ups",
+    "/follow-ups",
     response_model=list[FollowUpItem],
-    summary="Get follow-ups by tab (overdue, today, upcoming)",
+    summary="Get Follow-ups by Tab",
 )
 def list_followups(
     tab: FollowUpTab = Query(default="today"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[FollowUpItem]:
-    """Return active follow-ups for the selected tab sorted oldest first."""
+    """Return active follow-ups for overdue, today, or upcoming sorted oldest first."""
     return get_followups(db=db, current_user=current_user, tab=tab)
 
 
 @router.get(
-    "/api/follow-ups/counts",
+    "/follow-ups/counts",
     response_model=FollowUpCountsResponse,
-    summary="Get follow-up counts for Overdue, Today, Upcoming, and Total",
+    summary="Get Follow-up Counts",
 )
 def read_followup_counts(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> FollowUpCountsResponse:
-    """Return counts matching the follow-ups tab and role visibility rules."""
+    """Return counts for Overdue, Today, Upcoming, and Total active follow-ups."""
     return get_followup_counts(db=db, current_user=current_user)
 
 
 @router.patch(
-    "/api/leads/{lead_id}/follow-up",
+    "/leads/{lead_id}/follow-up",
     response_model=FollowUpRescheduleResponse,
-    summary="Reschedule a lead follow-up date",
+    summary="Reschedule Follow-up",
 )
 def update_lead_followup(
-    lead_id: int,
     payload: FollowUpRescheduleRequest,
+    lead_id: str = Path(..., description="Lead ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> FollowUpRescheduleResponse:
-    """Update `follow_up_at` on the specified lead."""
+    """Update a lead's follow-up date."""
     return reschedule_followup(
         db=db,
         current_user=current_user,
@@ -70,14 +72,14 @@ def update_lead_followup(
 
 
 @router.patch(
-    "/api/leads/{lead_id}/follow-up/done",
+    "/leads/{lead_id}/follow-up/done",
     response_model=FollowUpDoneResponse,
-    summary="Mark a lead follow-up as done",
+    summary="Mark Follow-up Done",
 )
 def complete_lead_followup(
-    lead_id: int,
+    lead_id: str = Path(..., description="Lead ID"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> FollowUpDoneResponse:
-    """Clear `follow_up_at` to NULL for the specified lead."""
+    """Clear a lead's follow-up date to NULL."""
     return mark_followup_done(db=db, current_user=current_user, lead_id=lead_id)

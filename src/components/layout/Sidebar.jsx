@@ -14,9 +14,8 @@ import {
   IconUsers,
 } from '../common/Icons';
 import { useAuth } from '../../context/AuthContext';
-import { useLeads } from '../../context/LeadsContext';
+import { useFollowUps } from '../../context/FollowUpsContext';
 import { useToast } from '../../context/ToastContext';
-import { categorizeFollowUps } from '../../data/mockFollowUps';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: IconDashboard },
@@ -34,29 +33,16 @@ const NAV_ITEMS = [
 
 export default function Sidebar({ mobileOpen, onCloseMobile }) {
   const { user, isAdmin, logout } = useAuth();
-  const { leads } = useLeads();
+  const { counts } = useFollowUps();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const followUpCounts = useMemo(() => {
-    const categorized = categorizeFollowUps(leads);
-    const total =
-      categorized.overdue.length +
-      categorized.today.length +
-      categorized.upcoming.length;
-
-    return {
-      total,
-      hasOverdue: categorized.overdue.length > 0,
-    };
-  }, [leads]);
-
   const followUpBadge = useMemo(
     () => ({
-      total: followUpCounts.total,
-      hasOverdue: followUpCounts.hasOverdue,
+      total: Number(counts?.total_count) || 0,
+      hasOverdue: (Number(counts?.overdue_count) || 0) > 0,
     }),
-    [followUpCounts]
+    [counts]
   );
 
   const handleLogout = () => {
@@ -106,7 +92,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
                         : 'text-white/55 group-hover:text-white'
                     }`}
                   />
-                  <span class="truncate">{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </span>
 
                 {item.showBadge && followUpBadge.total > 0 && (

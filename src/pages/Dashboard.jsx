@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Card from '../components/common/Card';
 import SummaryCard from '../components/common/SummaryCard';
@@ -18,7 +18,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
 import { getSourceColor, LEAD_STAGES } from '../data/mockLeads';
-import { getApiErrorMessage } from '../services/api';
+import { dashboardApi, getApiErrorMessage } from '../services/api';
 import { formatINR } from '../utils/formatters';
 
 function getFollowUpDateParts(value) {
@@ -43,89 +43,89 @@ export default function Dashboard() {
   const { leads, refreshLeads } = useLeads();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const [backendSummary, setBackendSummary] = useState(null);
+
+  useEffect(() => {
+    if (!user?.token) {
+      setBackendSummary(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    dashboardApi
+      .summary()
+      .then((res) => {
+        if (!cancelled) {
+          setBackendSummary(res.data);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled && error?.response?.status !== 401) {
+          console.error('Dashboard summary fetch failed:', getApiErrorMessage(error));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.token, leads]);
 
   const visibleLeads = useMemo(() => {
     if (isAdmin) return leads;
-    return leads.filter((lead) => lead.assignedTo === user?.name);
-  }, [leads, isAdmin, user?.name]);
+    return leads.filter((lead) =>
+      lead.assignedToId
+        ? String(lead.assignedToId) === String(user?.id)
+        : lead.assignedTo === user?.name
+    );
+  }, [leads, isAdmin, user?.id, user?.name]);
 
   const summary = useMemo(() => {
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth();
+    if (backendSummary) {
+      const stageLookup = Object.fromEntries(
+        (backendSummary.leads_by_stage || []).map((item) => [
+          item.stage,
+          {
+            stage: item.stage,
+            count: Number(item.count) || 0,
+            totalValue: Number(item.total_value) || 0,
+          },
+        ])
+      );
 
-    let newThisMonth = 0;
-    let wonLeads = 0;
-    let lostLeads = 0;
-    let openPipelineValue = 0;
-
-    const stageMap = Object.fromEntries(
-      LEAD_STAGES.map((stage) => [stage, { stage, count: 0, totalValue: 0 }])
-    );
-    const sourceCounts = {};
-
-    for (const lead of visibleLeads) {
-      if (lead.dateAdded) {
-        const createdDate = new Date(
-          lead.dateAdded.length === 10 ? `${lead.dateAdded}T00:00:00` : lead.dateAdded
-        );
-        if (
-          !Number.isNaN(createdDate.getTime()) &&
-          createdDate.getFullYear() === currentYear &&
-          createdDate.getMonth() === currentMonth
-        ) {
-          newThisMonth += 1;
-        }
-      }
-
-      const numericVal = Number(lead.expectedValue);
-      const safeVal = Number.isFinite(numericVal) && numericVal > 0 ? numericVal : 0;
-
-      if (lead.stage === 'Won') {
-        wonLeads += 1;
-      } else if (lead.stage === 'Lost') {
-        lostLeads += 1;
-      } else {
-        openPipelineValue += safeVal;
-      }
-
-      if (stageMap[lead.stage]) {
-        stageMap[lead.stage].count += 1;
-        stageMap[lead.stage].totalValue += safeVal;
-      }
-
-      const src = (lead.source || 'Other').trim() || 'Other';
-      sourceCounts[src] = (sourceCounts[src] || 0) + 1;
+      return {
+        totalLeads: Number(backendSummary.total_leads) || 0,
+        newThisMonth: Number(backendSummary.new_this_month) || 0,
+        wonLeads: Number(backendSummary.won_leads) || 0,
+        lostLeads: Number(backendSummary.lost_leads) || 0,
+        conversionRate: Number(backendSummary.conversion_rate) || 0,
+        openPipelineValue: Number(backendSummary.total_pipeline_value) || 0,
+        leadsByStage: LEAD_STAGES.map(
+          (stage) => stageLookup[stage] || { stage, count: 0, totalValue: 0 }
+        ),
+        leadsBySource: (backendSummary.leads_by_source || []).map((item, idx) => ({
+          source: item.source || 'Other',
+          count: Number(item.count) || 0,
+          color: getSourceColor(item.source || 'Other', idx),
+        })),
+      };
     }
 
-    const closedTotal = wonLeads + lostLeads;
-    const conversionRate =
-      closedTotal === 0 ? 0 : Number(((wonLeads / closedTotal) * 100).toFixed(1));
-
-    const leadsBySource = Object.entries(sourceCounts)
-      .map(([source, count], idx) => ({
-        source,
-        count,
-        color: getSourceColor(source, idx),
-      }))
-      .sort((a, b) => b.count - a.count);
-
     return {
-      totalLeads: visibleLeads.length,
-      newThisMonth,
-      wonLeads,
-      lostLeads,
-      conversionRate,
-      openPipelineValue,
-      leadsByStage: LEAD_STAGES.map((s) => stageMap[s]),
-      leadsBySource,
+      totalLeads: 0,
+      newThisMonth: 0,
+      wonLeads: 0,
+      lostLeads: 0,
+      conversionRate: 0,
+      openPipelineValue: 0,
+      leadsByStage: LEAD_STAGES.map((stage) => ({ stage, count: 0, totalValue: 0 })),
+      leadsBySource: [],
     };
-  }, [visibleLeads]);
+  }, [backendSummary]);
 
   const upcomingFollowUps = useMemo(() => {
     return [...visibleLeads]
       .filter((l) => l.stage !== 'Won' && l.stage !== 'Lost' && l.followUpDate)
-      .sort((a, b) => a.followUpDate.localeCompare(b.followUpDate))
+      .sort((a, b) => String(a.followUpDate).localeCompare(String(b.followUpDate)))
       .slice(0, 5);
   }, [visibleLeads]);
 

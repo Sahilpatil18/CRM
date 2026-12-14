@@ -37,9 +37,11 @@ app = FastAPI(
 )
 
 
+cors_origins = list(dict.fromkeys([*settings.cors_origins, *settings.cors_origins_list]))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -48,6 +50,7 @@ app.add_middleware(
 
 
 app.include_router(api_router, prefix="/api/v1")
+app.include_router(api_router, prefix="/api", include_in_schema=False)
 
 
 @app.get("/", tags=["Health"], summary="API Root")

@@ -15,6 +15,7 @@ import {
 } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { SESSION_DURATION_HOURS } from '../data/mockUsers';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

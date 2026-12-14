@@ -1,9 +1,11 @@
 """Pydantic schemas for public user data."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
+
+from app.core.security import normalize_role
 
 UserRole = Literal["Admin", "Sales", "Sales Rep"]
 
@@ -18,6 +20,11 @@ class UserSummary(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def _normalize_user_role(cls, value: Any) -> str:
+        return normalize_role(str(value or ""))
 
 
 class UserMeResponse(UserSummary):

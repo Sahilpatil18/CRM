@@ -17,10 +17,11 @@ import {
 } from '../components/common/Icons';
 import { useActivity } from '../context/ActivityContext';
 import { useAuth } from '../context/AuthContext';
+import { useFollowUps } from '../context/FollowUpsContext';
 import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
 import { LEAD_STAGES } from '../data/mockLeads';
-import { activitiesApi, getApiErrorMessage, mapActivityFromApi } from '../services/api';
+import { activitiesApi, getApiErrorMessage, leadsApi, mapActivityFromApi, mapLeadFromApi } from '../services/api';
 import { formatDisplayDate, formatINR, isOverdueLead } from '../utils/formatters';
 
 export default function LeadDetails() {
@@ -28,22 +29,62 @@ export default function LeadDetails() {
   const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
   const { leads, updateLead } = useLeads();
+  const { refreshCounts } = useFollowUps();
   const { getActivitiesByLeadId } = useActivity();
   const { showToast } = useToast();
 
   const [showLostModal, setShowLostModal] = useState(false);
+  const [fetchedLead, setFetchedLead] = useState(null);
+  const [loadingLead, setLoadingLead] = useState(false);
+  const [activityTick, setActivityTick] = useState(0);
   const [apiActivityState, setApiActivityState] = useState({
     leadId: null,
     activities: [],
   });
 
-  const lead = useMemo(() => leads.find((item) => item.id === id) || null, [leads, id]);
+  const contextLead = useMemo(
+    () => leads.find((item) => String(item.id) === String(id)) || null,
+    [leads, id]
+  );
+  const lead = contextLead || fetchedLead;
+
+  useEffect(() => {
+    if (contextLead || !id) {
+      setLoadingLead(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setLoadingLead(true);
+    leadsApi
+      .getById(id)
+      .then((res) => {
+        if (!cancelled) setFetchedLead(mapLeadFromApi(res.data));
+      })
+      .catch(() => {
+        if (!cancelled) setFetchedLead(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLead(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contextLead, id]);
+
+  useEffect(() => {
+    const onLeadActivity = (event) => {
+      if (String(event?.detail?.leadId || '') === String(id || '')) {
+        setActivityTick((t) => t + 1);
+      }
+    };
+    window.addEventListener('crm:lead-activity', onLeadActivity);
+    return () => window.removeEventListener('crm:lead-activity', onLeadActivity);
+  }, [id]);
 
   useEffect(() => {
     if (!lead?.id) return undefined;
 
     let cancelled = false;
-    setApiActivityState({ leadId: lead.id, activities: [] });
 
     activitiesApi
       .listByLead(lead.id)
@@ -56,7 +97,7 @@ export default function LeadDetails() {
         }
       })
       .catch((error) => {
-        if (!cancelled) {
+        if (!cancelled && error?.response?.status !== 401) {
           console.error('Backend activity fetch failed:', getApiErrorMessage(error));
           showToast({
             title: 'Unable to load activity history',
@@ -69,13 +110,15 @@ export default function LeadDetails() {
     return () => {
       cancelled = true;
     };
-  }, [lead?.id, lead?.updatedAt, showToast]);
+  }, [lead?.id, lead?.updatedAt, activityTick, showToast]);
 
   const canViewLead = useMemo(() => {
     if (!lead) return false;
     if (isAdmin) return true;
-    return lead.assignedTo === user?.name;
-  }, [lead, isAdmin, user?.name]);
+    return lead.assignedToId
+      ? String(lead.assignedToId) === String(user?.id)
+      : lead.assignedTo === user?.name;
+  }, [lead, isAdmin, user?.id, user?.name]);
 
   const leadActivities = useMemo(() => {
     if (!lead) return [];
@@ -89,6 +132,15 @@ export default function LeadDetails() {
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
   }, [lead, getActivitiesByLeadId, apiActivityState]);
+
+  if (loadingLead && !lead) {
+    return (
+      <div className="animate-pulse max-w-6xl mx-auto mt-6 space-y-6">
+        <div className="h-16 rounded-2xl bg-surface-card border border-line" />
+        <div className="h-64 rounded-2xl bg-surface-card border border-line" />
+      </div>
+    );
+  }
 
   if (!lead || !canViewLead) {
     return (
@@ -119,7 +171,9 @@ export default function LeadDetails() {
       return;
     }
     try {
-      await updateLead(lead.id, { stage: nextStage, lostReason: '' });
+      const updated = await updateLead(lead.id, { stage: nextStage, lostReason: '' });
+      setFetchedLead(updated);
+      void refreshCounts();
       showToast({
         title: 'Stage updated',
         message: `${lead.name} moved to ${nextStage}.`,
@@ -136,8 +190,10 @@ export default function LeadDetails() {
 
   const handleConfirmLost = async (reason) => {
     try {
-      await updateLead(lead.id, { stage: 'Lost', lostReason: reason });
+      const updated = await updateLead(lead.id, { stage: 'Lost', lostReason: reason });
+      setFetchedLead(updated);
       setShowLostModal(false);
+      void refreshCounts();
       showToast({
         title: 'Lead marked as Lost',
         message: `Saved lost reason for ${lead.name}.`,
