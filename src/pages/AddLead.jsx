@@ -17,6 +17,7 @@ import {
   LOST_REASONS,
   SALES_REPS,
 } from '../data/mockLeads';
+import { getApiErrorMessage, leadsApi } from '../services/api';
 import { sanitizePhone } from '../utils/formatters';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -26,13 +27,16 @@ export default function AddLead() {
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
-  const { leads, addLead, updateLead } = useLeads();
+  const { leads, updateLead } = useLeads();
   const { showToast } = useToast();
 
   const existingLead = useMemo(
     () => (isEditMode ? leads.find((l) => l.id === id) : null),
     [isEditMode, leads, id]
   );
+
+  const [assignees, setAssignees] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
 
   const [form, setForm] = useState({
     name: '',
@@ -44,7 +48,7 @@ export default function AddLead() {
     lostReason: '',
     expectedValue: '',
     followUpDate: '',
-    assignedTo: isAdmin ? SALES_REPS[0] : user?.name || SALES_REPS[0],
+    assignedTo: isAdmin ? '' : String(user?.id || ''),
     requirement: '',
   });
 
@@ -59,6 +63,30 @@ export default function AddLead() {
     lostReason: useRef(null),
     expectedValue: useRef(null),
   };
+
+  useEffect(() => {
+    if (isEditMode || !isAdmin) return undefined;
+    let active = true;
+    leadsApi
+      .list({ page: 1, limit: 1 })
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res.data?.assignees) ? res.data.assignees : [];
+        setAssignees(list);
+        if (list.length > 0) {
+          setForm((prev) => ({
+            ...prev,
+            assignedTo: prev.assignedTo || String(user?.id || list[0].id),
+          }));
+        }
+      })
+      .catch(() => {
+        // Fallback handled by backend defaulting to current user if unassigned
+      });
+    return () => {
+      active = false;
+    };
+  }, [isEditMode, isAdmin, user?.id]);
 
   useEffect(() => {
     if (isEditMode && existingLead) {
@@ -91,13 +119,13 @@ export default function AddLead() {
         lostReason: '',
         expectedValue: '',
         followUpDate: '',
-        assignedTo: isAdmin ? SALES_REPS[0] : user?.name || SALES_REPS[0],
+        assignedTo: isAdmin ? String(user?.id || '') : String(user?.id || ''),
         requirement: '',
       });
       setErrors({});
       setTouched({});
     }
-  }, [isEditMode, existingLead, isAdmin, user?.name]);
+  }, [isEditMode, existingLead, isAdmin, user?.id, user?.name]);
 
   if (isEditMode && !existingLead) {
     return (
@@ -192,8 +220,9 @@ export default function AddLead() {
     setErrors((prev) => ({ ...prev, [field]: err }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     const fieldsToCheck = ['name', 'phone', 'email', 'source', 'expectedValue', 'lostReason'];
     const nextErrors = {};
     const nextTouched = {};
@@ -219,21 +248,20 @@ export default function AddLead() {
       return;
     }
 
-    const payload = {
-      name: form.name.trim(),
-      phone: sanitizePhone(form.phone),
-      email: form.email.trim(),
-      company: form.company.trim(),
-      source: form.source,
-      stage: form.stage,
-      lostReason: form.stage === 'Lost' ? form.lostReason.trim() : '',
-      expectedValue: form.expectedValue === '' ? 0 : Number(form.expectedValue),
-      followUpDate: form.followUpDate,
-      assignedTo: isAdmin ? form.assignedTo : existingLead?.assignedTo || user?.name || SALES_REPS[0],
-      requirement: form.requirement.trim(),
-    };
-
     if (isEditMode) {
+      const payload = {
+        name: form.name.trim(),
+        phone: sanitizePhone(form.phone),
+        email: form.email.trim(),
+        company: form.company.trim(),
+        source: form.source,
+        stage: form.stage,
+        lostReason: form.stage === 'Lost' ? form.lostReason.trim() : '',
+        expectedValue: form.expectedValue === '' ? 0 : Number(form.expectedValue),
+        followUpDate: form.followUpDate,
+        assignedTo: isAdmin ? form.assignedTo : existingLead?.assignedTo || user?.name || SALES_REPS[0],
+        requirement: form.requirement.trim(),
+      };
       updateLead(id, payload);
       showToast({
         title: 'Lead updated',
@@ -241,14 +269,42 @@ export default function AddLead() {
         type: 'success',
       });
       navigate(`/leads/${id}`);
-    } else {
-      const created = addLead(payload);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const apiPayload = {
+        name: form.name.trim(),
+        phone: sanitizePhone(form.phone),
+        email: form.email.trim() || null,
+        company: form.company.trim() || null,
+        source: form.source,
+        stage: form.stage || 'New',
+        assigned_to: isAdmin
+          ? form.assignedTo
+            ? Number(form.assignedTo)
+            : null
+          : user?.id
+          ? Number(user.id)
+          : null,
+        follow_up_at: form.followUpDate || null,
+      };
+      await leadsApi.create(apiPayload);
       showToast({
-        title: 'Lead created',
-        message: `${payload.name} has been added to your pipeline.`,
+        title: 'Lead saved',
+        message: `${apiPayload.name} has been saved to the database.`,
         type: 'success',
       });
-      navigate(`/leads/${created.id}`);
+      navigate('/leads');
+    } catch (err) {
+      showToast({
+        title: 'Failed to save lead',
+        message: getApiErrorMessage(err, 'Could not save the lead to the server.'),
+        type: 'error',
+      });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -409,7 +465,18 @@ export default function AddLead() {
                     id="lead-assigned"
                     name="assignedTo"
                     label="Assigned To"
-                    options={SALES_REPS}
+                    options={
+                      isEditMode
+                        ? SALES_REPS
+                        : assignees.length > 0
+                        ? assignees.map((rep) => ({
+                            value: String(rep.id),
+                            label: `${rep.name} (${rep.role})`,
+                          }))
+                        : user?.id
+                        ? [{ value: String(user.id), label: user.name }]
+                        : []
+                    }
                     value={form.assignedTo}
                     onChange={(e) => handleChange('assignedTo', e.target.value)}
                   />
@@ -418,7 +485,7 @@ export default function AddLead() {
                 <div className="sm:col-span-2 rounded-xl border border-line bg-surface-muted/40 px-4 py-3 flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-ink-secondary">Assigned Sales Representative</span>
                   <span className="font-bold text-brand-primary">
-                    {form.assignedTo} (Auto-assigned)
+                    {user?.name || 'Sales User'} (Auto-assigned)
                   </span>
                 </div>
               )}
@@ -448,9 +515,9 @@ export default function AddLead() {
           >
             Cancel
           </Button>
-          <Button type="submit">
+          <Button type="submit" disabled={submitting}>
             <IconCheckCircle className="w-4 h-4" />
-            <span>{isEditMode ? 'Save Changes' : 'Save Lead'}</span>
+            <span>{submitting ? 'Saving...' : isEditMode ? 'Save Changes' : 'Save Lead'}</span>
           </Button>
         </div>
       </form>

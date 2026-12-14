@@ -1,15 +1,20 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import {
-  MOCK_ACCOUNTS,
-  MOCK_USERS,
-  SESSION_DURATION_HOURS,
-  SESSION_DURATION_MS,
-} from '../data/mockUsers';
+import { MOCK_USERS, SESSION_DURATION_HOURS, SESSION_DURATION_MS } from '../data/mockUsers';
+import { AUTH_STORAGE_KEY, authApi, getApiErrorMessage } from '../services/api';
 
 export { MOCK_USERS };
 
 const AuthContext = createContext(null);
-const AUTH_STORAGE_KEY = 'crm_mock_session';
+
+function computeAvatarInitials(name) {
+  const parts = String(name || 'User')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 function isSessionExpired(session) {
   if (!session?.expiresAt) return false;
@@ -21,9 +26,9 @@ function loadSavedSession() {
     const saved = localStorage.getItem(AUTH_STORAGE_KEY);
     if (!saved) return { user: null, expired: false };
     const parsed = JSON.parse(saved);
-    if (isSessionExpired(parsed)) {
+    if (!parsed?.token || isSessionExpired(parsed)) {
       localStorage.removeItem(AUTH_STORAGE_KEY);
-      return { user: null, expired: true };
+      return { user: null, expired: Boolean(parsed?.token) };
     }
     return { user: parsed, expired: false };
   } catch {
@@ -48,6 +53,52 @@ export function AuthProvider({ children }) {
     }
   }, [user]);
 
+  // Verify stored JWT and hydrate current user via GET /api/auth/me
+  useEffect(() => {
+    if (!initialState.user?.token) return undefined;
+    let active = true;
+    authApi
+      .me()
+      .then((res) => {
+        if (!active) return;
+        const me = res.data;
+        setUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                id: me.id,
+                name: me.name,
+                email: me.email,
+                role: me.role,
+                is_active: me.is_active,
+                avatarInitials: computeAvatarInitials(me.name),
+              }
+            : null
+        );
+      })
+      .catch((err) => {
+        if (!active) return;
+        const status = err?.response?.status;
+        if (status === 401 || status === 403) {
+          setUser(null);
+          setSessionExpiredNotice(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialState.user?.token]);
+
+  // Listen for unauthorized/expired token events from Axios interceptor
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setUser(null);
+      setSessionExpiredNotice(true);
+    };
+    window.addEventListener('crm:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('crm:unauthorized', handleUnauthorized);
+  }, []);
+
   // Periodically check 12-hour session expiration
   useEffect(() => {
     if (!user?.expiresAt) return undefined;
@@ -60,57 +111,56 @@ export function AuthProvider({ children }) {
     return () => clearInterval(timer);
   }, [user]);
 
-  const login = useCallback(({ email, password, rememberMe = true }) => {
+  const login = useCallback(async ({ email, password, rememberMe = true }) => {
     const normalizedEmail = (email || '').trim().toLowerCase();
-    const matched = MOCK_ACCOUNTS.find(
-      (cred) => cred.email.toLowerCase() === normalizedEmail && cred.password === password
-    );
+    try {
+      const response = await authApi.login({ email: normalizedEmail, password });
+      const data = response.data;
+      const now = Date.now();
+      const ttlMs = data.expires_in ? Number(data.expires_in) * 1000 : SESSION_DURATION_MS;
+      const sessionUser = {
+        id: data.user.id,
+        name: data.user.name,
+        email: data.user.email,
+        role: data.user.role,
+        is_active: true,
+        avatarInitials: computeAvatarInitials(data.user.name),
+        rememberMe,
+        loggedInAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + ttlMs).toISOString(),
+        sessionDurationHours: SESSION_DURATION_HOURS,
+        token: data.access_token,
+      };
 
-    if (!matched) {
+      setSessionExpiredNotice(false);
+      setUser(sessionUser);
+      return { ok: true, user: sessionUser };
+    } catch (error) {
+      const status = error?.response?.status;
+      const message = getApiErrorMessage(
+        error,
+        'Unable to sign in right now. Please ensure the backend server is running.'
+      );
+      if (status === 403) {
+        return {
+          ok: false,
+          code: 'DEACTIVATED_USER',
+          error: message,
+        };
+      }
       return {
         ok: false,
-        code: 'INVALID_CREDENTIALS',
-        error: 'Invalid email or password. Please check your credentials and try again.',
+        code: status === 401 ? 'INVALID_CREDENTIALS' : 'SERVER_ERROR',
+        error: message,
       };
     }
-
-    if (matched.status === 'deactivated') {
-      return {
-        ok: false,
-        code: 'DEACTIVATED_USER',
-        error:
-          'This user account has been deactivated. Please contact your CRM Administrator to restore access.',
-      };
-    }
-
-    const now = Date.now();
-    const { password: _omit, ...safeProfile } = matched;
-    const sessionUser = {
-      ...safeProfile,
-      rememberMe,
-      loggedInAt: new Date(now).toISOString(),
-      expiresAt: new Date(now + SESSION_DURATION_MS).toISOString(),
-      sessionDurationHours: SESSION_DURATION_HOURS,
-      token: `mock-session-${matched.id}`,
-    };
-
-    setSessionExpiredNotice(false);
-    setUser(sessionUser);
-    return { ok: true, user: sessionUser };
   }, []);
 
-  const switchRole = useCallback((nextRole) => {
-    const template = MOCK_USERS[nextRole];
-    if (!template) return;
-    const now = Date.now();
-    setUser((prev) => ({
-      ...template,
-      rememberMe: prev?.rememberMe ?? true,
-      loggedInAt: new Date(now).toISOString(),
-      expiresAt: new Date(now + SESSION_DURATION_MS).toISOString(),
-      sessionDurationHours: SESSION_DURATION_HOURS,
-      token: `mock-session-${template.id}`,
-    }));
+  const switchRole = useCallback(() => {
+    return {
+      ok: false,
+      message: 'Role is determined by your authenticated backend account.',
+    };
   }, []);
 
   const logout = useCallback(() => {
@@ -119,7 +169,7 @@ export function AuthProvider({ children }) {
     try {
       localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch {
-      // Ignore
+      // Ignore storage errors
     }
   }, []);
 
@@ -127,9 +177,10 @@ export function AuthProvider({ children }) {
     setSessionExpiredNotice(false);
   }, []);
 
-  const isAuthenticated = Boolean(user);
-  const isAdmin = user?.role === 'Admin';
-  const isSales = user?.role === 'Sales';
+  const normalizedRole = String(user?.role || '').toLowerCase();
+  const isAuthenticated = Boolean(user?.token);
+  const isAdmin = normalizedRole === 'admin';
+  const isSales = normalizedRole === 'sales';
 
   return (
     <AuthContext.Provider

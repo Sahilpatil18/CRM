@@ -2,36 +2,43 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotes } from '../../context/NotesContext';
 import { useToast } from '../../context/ToastContext';
+import { getApiErrorMessage } from '../../services/api';
 import Button from '../common/Button';
 import { IconAlertCircle, IconLoader, IconPlus, IconStickyNote } from '../common/Icons';
 import NoteCard from './NoteCard';
 
 export default function NotesSection({ leadId, leadName, compact = false }) {
   const { user } = useAuth();
-  const { getNotesByLeadId, addNote } = useNotes();
+  const { getNotesByLeadId, addNote, fetchNotesByLeadId, loadingLeadIds } = useNotes();
   const { showToast } = useToast();
 
   const [noteText, setNoteText] = useState('');
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
-  const timerRef = useRef(null);
   const textareaRef = useRef(null);
 
   const leadNotes = getNotesByLeadId(leadId);
+  const isFetching = Boolean(leadId && loadingLeadIds?.[String(leadId)]);
 
   useEffect(() => {
     setNoteText('');
     setError('');
     setIsSaving(false);
-  }, [leadId]);
 
-  useEffect(() => {
+    if (!leadId) return undefined;
+    let active = true;
+    fetchNotesByLeadId(leadId).catch((err) => {
+      if (!active) return;
+      if (err?.response?.status !== 401) {
+        setError(getApiErrorMessage(err, 'Unable to load notes for this lead.'));
+      }
+    });
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+      active = false;
     };
-  }, []);
+  }, [leadId, fetchNotesByLeadId]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSaving || !leadId) return;
 
@@ -44,14 +51,13 @@ export default function NotesSection({ leadId, leadName, compact = false }) {
 
     setError('');
     setIsSaving(true);
-    timerRef.current = setTimeout(() => {
-      const created = addNote({
+    try {
+      const created = await addNote({
         leadId,
         description: trimmed,
         authorName: user?.name || 'Sales Executive',
       });
 
-      setIsSaving(false);
       if (created) {
         setNoteText('');
         showToast({
@@ -62,7 +68,17 @@ export default function NotesSection({ leadId, leadName, compact = false }) {
           type: 'success',
         });
       }
-    }, 350);
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Failed to save note. Please try again.');
+      setError(message);
+      showToast({
+        title: 'Could not save note',
+        message,
+        type: 'error',
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleKeyDown = (e) => {
@@ -173,7 +189,11 @@ export default function NotesSection({ leadId, leadName, compact = false }) {
           {leadNotes.length > 0 && <span>Newest first</span>}
         </div>
 
-        {leadNotes.length === 0 ? (
+        {isFetching && leadNotes.length === 0 ? (
+          <div className="rounded-xl border border-line bg-surface-muted/40 py-7 px-4 text-center text-xs text-ink-secondary">
+            Loading notes...
+          </div>
+        ) : leadNotes.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line bg-surface-muted/40 py-7 px-4 text-center">
             <p className="text-sm font-semibold text-ink-primary">No notes yet</p>
             <p className="text-xs text-ink-secondary mt-1">

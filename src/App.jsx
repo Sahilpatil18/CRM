@@ -3,6 +3,7 @@ import { BrowserRouter } from 'react-router-dom';
 import ToastContainer from './components/common/Toast';
 import { ActivityProvider } from './context/ActivityContext';
 import { AuthProvider } from './context/AuthContext';
+import { FollowUpsProvider } from './context/FollowUpsContext';
 import { LeadsProvider } from './context/LeadsContext';
 import { NotesProvider } from './context/NotesContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -15,14 +16,16 @@ export default function App() {
       <AuthProvider>
         <ActivityProvider>
           <LeadsProvider>
-            <NotesProvider>
-              <ToastProvider>
-                <BrowserRouter>
-                  <AppRoutes />
-                  <ToastContainer />
-                </BrowserRouter>
-              </ToastProvider>
-            </NotesProvider>
+            <FollowUpsProvider>
+              <NotesProvider>
+                <ToastProvider>
+                  <BrowserRouter>
+                    <AppRoutes />
+                    <ToastContainer />
+                  </BrowserRouter>
+                </ToastProvider>
+              </NotesProvider>
+            </FollowUpsProvider>
           </LeadsProvider>
         </ActivityProvider>
       </AuthProvider>
