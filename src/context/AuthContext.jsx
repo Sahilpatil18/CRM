@@ -11,13 +11,30 @@ function computeAvatarInitials(name) {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
+
   if (parts.length === 0) return 'U';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function getTokenExpiry(token) {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+
+    const payload = JSON.parse(
+      atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))
+    );
+
+    return payload.exp ? new Date(payload.exp * 1000).toISOString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function isSessionExpired(session) {
-  if (!session?.expiresAt) return false;
+  if (!session?.expiresAt) return true;
   return Date.now() >= new Date(session.expiresAt).getTime();
 }
 
@@ -25,13 +42,17 @@ function loadSavedSession() {
   try {
     const saved = localStorage.getItem(AUTH_STORAGE_KEY);
     if (!saved) return { user: null, expired: false };
+
     const parsed = JSON.parse(saved);
+
     if (!parsed?.token || isSessionExpired(parsed)) {
       localStorage.removeItem(AUTH_STORAGE_KEY);
       return { user: null, expired: Boolean(parsed?.token) };
     }
+
     return { user: parsed, expired: false };
   } catch {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
     return { user: null, expired: false };
   }
 }
@@ -43,7 +64,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     try {
-      if (user) {
+      if (user?.token) {
         localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
       } else {
         localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -56,12 +77,16 @@ export function AuthProvider({ children }) {
   // Verify stored JWT and hydrate current user via GET /api/auth/me
   useEffect(() => {
     if (!initialState.user?.token) return undefined;
+
     let active = true;
+
     authApi
       .me()
       .then((res) => {
         if (!active) return;
+
         const me = res.data;
+
         setUser((prev) =>
           prev
             ? {
@@ -78,12 +103,15 @@ export function AuthProvider({ children }) {
       })
       .catch((err) => {
         if (!active) return;
+
         const status = err?.response?.status;
+
         if (status === 401 || status === 403) {
           setUser(null);
           setSessionExpiredNotice(true);
         }
       });
+
     return () => {
       active = false;
     };
@@ -95,29 +123,43 @@ export function AuthProvider({ children }) {
       setUser(null);
       setSessionExpiredNotice(true);
     };
+
     window.addEventListener('crm:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('crm:unauthorized', handleUnauthorized);
+
+    return () => {
+      window.removeEventListener('crm:unauthorized', handleUnauthorized);
+    };
   }, []);
 
   // Periodically check 12-hour session expiration
   useEffect(() => {
     if (!user?.expiresAt) return undefined;
+
     const timer = setInterval(() => {
       if (isSessionExpired(user)) {
         setUser(null);
         setSessionExpiredNotice(true);
       }
     }, 30000);
+
     return () => clearInterval(timer);
   }, [user]);
 
   const login = useCallback(async ({ email, password, rememberMe = true }) => {
     const normalizedEmail = (email || '').trim().toLowerCase();
+
     try {
-      const response = await authApi.login({ email: normalizedEmail, password });
+      const response = await authApi.login({
+        email: normalizedEmail,
+        password,
+      });
+
       const data = response.data;
       const now = Date.now();
-      const ttlMs = data.expires_in ? Number(data.expires_in) * 1000 : SESSION_DURATION_MS;
+      const ttlMs = data.expires_in
+        ? Number(data.expires_in) * 1000
+        : SESSION_DURATION_MS;
+
       const sessionUser = {
         id: data.user.id,
         name: data.user.name,
@@ -134,6 +176,7 @@ export function AuthProvider({ children }) {
 
       setSessionExpiredNotice(false);
       setUser(sessionUser);
+
       return { ok: true, user: sessionUser };
     } catch (error) {
       const status = error?.response?.status;
@@ -141,6 +184,7 @@ export function AuthProvider({ children }) {
         error,
         'Unable to sign in right now. Please ensure the backend server is running.'
       );
+
       if (status === 403) {
         return {
           ok: false,
@@ -148,6 +192,7 @@ export function AuthProvider({ children }) {
           error: message,
         };
       }
+
       return {
         ok: false,
         code: status === 401 ? 'INVALID_CREDENTIALS' : 'SERVER_ERROR',
@@ -166,6 +211,7 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     setUser(null);
     setSessionExpiredNotice(false);
+
     try {
       localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch {
@@ -203,8 +249,10 @@ export function AuthProvider({ children }) {
 
 export function useAuth() {
   const ctx = useContext(AuthContext);
+
   if (!ctx) {
     throw new Error('useAuth must be used within an AuthProvider');
   }
+
   return ctx;
 }

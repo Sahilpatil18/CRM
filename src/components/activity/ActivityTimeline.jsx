@@ -79,6 +79,9 @@ export default function ActivityTimeline({ activities = [] }) {
           {activities.map((activity) => {
             const { bg, Icon } = getActivityTone(activity.action);
             const { date, time } = formatDateTimeParts(activity.createdAt);
+            const hasChangeValues = [activity.oldValue, activity.newValue].some(
+              (value) => value !== null && value !== undefined
+            );
 
             return (
               <li key={activity.id} className="relative pl-10">
@@ -100,6 +103,20 @@ export default function ActivityTimeline({ activities = [] }) {
                   <p className="text-sm text-ink-primary mt-1 leading-relaxed">
                     {activity.description}
                   </p>
+                  {hasChangeValues && (
+                    <div className="mt-1 text-[11px] text-ink-secondary">
+                      {activity.oldValue !== null && (
+                        <p>
+                          <strong>Before:</strong> {activity.oldValue}
+                        </p>
+                      )}
+                      {activity.newValue !== null && (
+                        <p>
+                          <strong>After:</strong> {activity.newValue}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <p className="text-[11px] text-ink-secondary mt-1">
                     By <strong className="font-semibold text-ink-primary">{activity.user}</strong>
                   </p>

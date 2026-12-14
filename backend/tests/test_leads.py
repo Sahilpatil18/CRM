@@ -1,390 +1,374 @@
-from datetime import datetime, timedelta, timezone
-import os
+"""Tests for lead detail, editing, listing, creation, deletion, and pipeline."""
 
-# Set test environment before importing application modules
-os.environ.setdefault("SECRET_KEY", "test_only_super_secret_key_for_pytest_suite_32bytes")
-os.environ.setdefault("ALGORITHM", "HS256")
-os.environ.setdefault("ACCESS_TOKEN_EXPIRE_MINUTES", "720")
+from datetime import datetime, timedelta, timezone
+from typing import Dict
 
 from fastapi.testclient import TestClient
-import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session
 
-from app.core.security import hash_password
-from app.database import Base, get_db
+from app.core.security import create_access_token
+from app.dependencies.auth import get_current_user
 from app.main import app
 from app.models.lead import Lead
 from app.models.user import User
 
 
-@pytest.fixture()
-def db_session(tmp_path):
-    """Create an isolated temporary SQLite test database for every test."""
-    test_db_path = tmp_path / "test_leads.db"
-    test_engine = create_engine(
-        f"sqlite:///{test_db_path}",
-        connect_args={"check_same_thread": False},
+def test_get_lead_detail_success_for_owner_and_admin(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    """Owners and Administrators can retrieve lead details."""
+    owner_response = client.get(
+        "/api/v1/leads/LD-1001",
+        headers=auth_headers["sales_one"],
     )
-    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
 
-    Base.metadata.create_all(bind=test_engine)
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-        Base.metadata.drop_all(bind=test_engine)
-        test_engine.dispose()
+    assert owner_response.status_code == 200
+    body = owner_response.json()
+    assert body["id"] == "LD-1001"
+    assert body["name"] == "Vikramaditya Rao"
+    assert body["assigned_to"] == "usr-sales-1"
+    assert body["assigned_to_name"] == "Sharayu"
+    assert body["stage"] == "Proposal"
 
-
-@pytest.fixture()
-def client(db_session):
-    """FastAPI TestClient wired to the isolated test SQLite database."""
-
-    def override_get_db():
-        try:
-            yield db_session
-        finally:
-            pass
-
-    app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client, db_session
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture()
-def seeded_env(client):
-    """Seed Admin, two Sales users, and 25 leads across roles, stages, and sources."""
-    test_client, db = client
-
-    admin = User(
-        name="Admin User",
-        email="admin@example.com",
-        hashed_password=hash_password("Admin@123"),
-        role="admin",
-        is_active=True,
+    admin_response = client.get(
+        "/api/v1/leads/LD-1004",
+        headers=auth_headers["admin"],
     )
-    sales_one = User(
-        name="Sales User",
-        email="sales@example.com",
-        hashed_password=hash_password("Sales@123"),
-        role="sales",
-        is_active=True,
-    )
-    sales_two = User(
-        name="Other Rep",
-        email="other@example.com",
-        hashed_password=hash_password("Other@123"),
-        role="sales",
-        is_active=True,
-    )
-    db.add_all([admin, sales_one, sales_two])
-    db.commit()
-    db.refresh(admin)
-    db.refresh(sales_one)
-    db.refresh(sales_two)
 
-    base_time = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
-    leads = [
-        Lead(
-            name="Aarav Mehta",
-            phone="9820111222",
-            email="aarav@fincorp.in",
-            company="FinCorp India",
-            source="LinkedIn",
-            stage="Proposal",
-            assigned_to=sales_one.id,
-            follow_up_at=base_time + timedelta(days=5),
-            created_by=admin.id,
-            created_at=base_time + timedelta(hours=1),
-        ),
-        Lead(
-            name="Diya Kulkarni",
-            phone="9845009988",
-            email="diya@cloudpeak.io",
-            company="CloudPeak Systems",
-            source="Website",
-            stage="New",
-            assigned_to=sales_one.id,
-            follow_up_at=base_time + timedelta(days=4),
-            created_by=admin.id,
-            created_at=base_time + timedelta(hours=2),
-        ),
-        Lead(
-            name="Kabir Malhotra",
-            phone="9910776655",
-            email="kabir@apexbuild.co",
-            company="ApexBuild Infra",
-            source="Google Ads",
-            stage="Qualified",
-            assigned_to=sales_two.id,
-            follow_up_at=base_time + timedelta(days=6),
-            created_by=admin.id,
-            created_at=base_time + timedelta(hours=3),
-        ),
-        Lead(
-            name="Nisha Verma",
-            phone="9765889900",
-            email="nisha@luminaed.com",
-            company="Lumina EdTech",
-            source="Referral",
-            stage="Won",
-            assigned_to=admin.id,
-            follow_up_at=None,
-            created_by=admin.id,
-            created_at=base_time + timedelta(hours=4),
-        ),
+    assert admin_response.status_code == 200
+    assert admin_response.json()["assigned_to_name"] == "Rohan Verma"
+
+
+def test_sales_rep_cannot_access_another_reps_lead(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    """A Sales Representative cannot view or modify another rep's lead."""
+    get_response = client.get(
+        "/api/v1/leads/LD-1004",
+        headers=auth_headers["sales_one"],
+    )
+    assert get_response.status_code == 404
+    assert get_response.json()["detail"] == "Lead Not Found"
+
+    update_response = client.put(
+        "/api/v1/leads/LD-1004",
+        json={"company": "Hacked Corp"},
+        headers=auth_headers["sales_one"],
+    )
+    assert update_response.status_code == 404
+    assert update_response.json()["detail"] == "Lead Not Found"
+
+    stage_response = client.patch(
+        "/api/v1/leads/LD-1004/stage",
+        json={"stage": "Won"},
+        headers=auth_headers["sales_one"],
+    )
+    assert stage_response.status_code == 404
+    assert stage_response.json()["detail"] == "Lead Not Found"
+
+
+def test_invalid_lead_id_returns_404(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    response = client.get(
+        "/api/v1/leads/LD-9999",
+        headers=auth_headers["admin"],
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Lead Not Found"
+
+
+def test_update_lead_preserves_omitted_fields_and_logs_activity(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    before = client.get(
+        "/api/v1/leads/LD-1001",
+        headers=auth_headers["sales_one"],
+    ).json()
+
+    response = client.put(
+        "/api/v1/leads/LD-1001",
+        json={
+            "company": "FinBridge Global Ltd",
+            "expected_value": 550000,
+        },
+        headers=auth_headers["sales_one"],
+    )
+
+    assert response.status_code == 200
+    updated = response.json()
+
+    assert updated["company"] == "FinBridge Global Ltd"
+    assert updated["expected_value"] == 550000.0
+    assert updated["name"] == before["name"]
+    assert updated["phone"] == before["phone"]
+    assert updated["source"] == before["source"]
+    assert updated["stage"] == before["stage"]
+    assert updated["updated_at"] != before["updated_at"]
+
+    activities = client.get(
+        "/api/v1/leads/LD-1001/activities",
+        headers=auth_headers["sales_one"],
+    ).json()
+
+    assert activities[0]["activity_type"] == "Lead Updated"
+    assert "Company" in activities[0]["description"]
+    assert "Expected Value" in activities[0]["description"]
+
+
+def test_update_lead_stage_won_and_lost_reason_validation(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    missing_reason = client.patch(
+        "/api/v1/leads/LD-1002/stage",
+        json={"stage": "Lost"},
+        headers=auth_headers["sales_one"],
+    )
+    assert missing_reason.status_code == 422
+
+    blank_reason = client.patch(
+        "/api/v1/leads/LD-1002/stage",
+        json={"stage": "Lost", "lost_reason": "   "},
+        headers=auth_headers["sales_one"],
+    )
+    assert blank_reason.status_code == 422
+
+    lost_response = client.patch(
+        "/api/v1/leads/LD-1002/stage",
+        json={
+            "stage": "Lost",
+            "lost_reason": "Budget constraints",
+        },
+        headers=auth_headers["sales_one"],
+    )
+    assert lost_response.status_code == 200
+    assert lost_response.json()["stage"] == "Lost"
+    assert lost_response.json()["lost_reason"] == "Budget constraints"
+
+    won_response = client.patch(
+        "/api/v1/leads/LD-1002/stage",
+        json={"stage": "Won"},
+        headers=auth_headers["sales_one"],
+    )
+    assert won_response.status_code == 200
+    assert won_response.json()["stage"] == "Won"
+    assert won_response.json()["lost_reason"] is None
+
+    activities = client.get(
+        "/api/v1/leads/LD-1002/activities",
+        headers=auth_headers["sales_one"],
+    ).json()
+
+    assert [item["activity_type"] for item in activities[:2]] == [
+        "Lead Marked Won",
+        "Lead Marked Lost",
     ]
 
-    # Add 21 more leads (total = 25) so Admin pagination (20 per page) spans 2 pages
-    for idx in range(1, 22):
-        assignee = sales_one.id if idx % 2 == 0 else sales_two.id
-        leads.append(
-            Lead(
-                name=f"Prospect {idx:02d}",
-                phone=f"980000{idx:04d}",
-                email=f"prospect{idx}@example.org",
-                company=f"Venture {idx} Pvt Ltd",
-                source="Website" if idx % 2 == 0 else "Cold Call",
-                stage="New" if idx % 3 == 0 else "Contacted",
-                assigned_to=assignee,
-                follow_up_at=base_time + timedelta(days=idx),
-                created_by=admin.id,
-                created_at=base_time + timedelta(hours=4 + idx),
-            )
-        )
 
-    db.add_all(leads)
-    db.commit()
+def test_lead_board_returns_all_stages_and_respects_filters(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    sales_board = client.get(
+        "/api/v1/leads/board",
+        headers=auth_headers["sales_one"],
+    )
 
-    admin_token = test_client.post(
-        "/api/auth/login",
-        json={"email": "admin@example.com", "password": "Admin@123"},
-    ).json()["access_token"]
-    sales_token = test_client.post(
-        "/api/auth/login",
-        json={"email": "sales@example.com", "password": "Sales@123"},
-    ).json()["access_token"]
+    assert sales_board.status_code == 200
+    data = sales_board.json()
 
-    return {
-        "client": test_client,
-        "db": db,
-        "admin": admin,
-        "sales_one": sales_one,
-        "sales_two": sales_two,
-        "admin_headers": {"Authorization": f"Bearer {admin_token}"},
-        "sales_headers": {"Authorization": f"Bearer {sales_token}"},
+    assert [column["stage"] for column in data["stages"]] == [
+        "New",
+        "Contacted",
+        "Qualified",
+        "Proposal",
+        "Won",
+        "Lost",
+    ]
+    assert data["total_leads"] == 3
+    assert data["total_expected_value"] == 1065000.0
+
+    by_stage = {
+        column["stage"]: column
+        for column in data["stages"]
     }
 
+    assert by_stage["Contacted"]["lead_count"] == 0
+    assert by_stage["Contacted"]["total_expected_value"] == 0.0
+    assert by_stage["Contacted"]["leads"] == []
+    assert by_stage["Proposal"]["lead_count"] == 1
+    assert by_stage["Proposal"]["total_expected_value"] == 480000.0
 
-def test_admin_can_fetch_all_leads(seeded_env):
-    resp = seeded_env["client"].get("/api/leads", headers=seeded_env["admin_headers"])
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["total"] == 25
+    admin_search = client.get(
+        "/api/v1/leads/board?search=ApexBuild",
+        headers=auth_headers["admin"],
+    )
+
+    assert admin_search.status_code == 200
+    assert admin_search.json()["total_leads"] == 1
+
+
+def test_admin_can_list_leads_with_assignees(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    response = client.get(
+        "/api/v1/leads",
+        headers=auth_headers["admin"],
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["total"] == 5
     assert data["page"] == 1
     assert data["limit"] == 20
-    assert data["total_pages"] == 2
-    assert len(data["items"]) == 20
+    assert data["total_pages"] == 1
+    assert len(data["items"]) == 5
     assert len(data["assignees"]) == 3
 
 
-def test_sales_fetches_only_assigned_leads(seeded_env):
-    resp = seeded_env["client"].get("/api/leads", headers=seeded_env["sales_headers"])
-    assert resp.status_code == 200
-    data = resp.json()
-    # 2 initial leads + 10 even Prospect leads = 12 assigned to sales_one
-    assert data["total"] == 12
-    assert len(data["items"]) == 12
+def test_sales_rep_list_is_limited_to_assigned_leads(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    response = client.get(
+        "/api/v1/leads",
+        headers=auth_headers["sales_one"],
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["total"] == 3
     assert data["assignees"] == []
-    assert all(item["assigned_to"] == seeded_env["sales_one"].id for item in data["items"])
-
-
-def test_search_by_lead_name(seeded_env):
-    resp = seeded_env["client"].get(
-        "/api/leads",
-        params={"search": "Aarav"},
-        headers=seeded_env["admin_headers"],
+    assert all(
+        item["assigned_to"] == "usr-sales-1"
+        for item in data["items"]
     )
-    assert resp.status_code == 200
-    items = resp.json()["items"]
-    assert len(items) == 1
-    assert items[0]["name"] == "Aarav Mehta"
 
 
-def test_search_by_phone(seeded_env):
-    resp = seeded_env["client"].get(
-        "/api/leads",
-        params={"search": "9845009988"},
-        headers=seeded_env["admin_headers"],
+def test_lead_list_search_and_filters(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    search_response = client.get(
+        "/api/v1/leads",
+        params={"search": "ApexBuild"},
+        headers=auth_headers["admin"],
     )
-    assert resp.status_code == 200
-    items = resp.json()["items"]
-    assert len(items) == 1
-    assert items[0]["name"] == "Diya Kulkarni"
+    assert search_response.status_code == 200
+    assert search_response.json()["total"] == 1
+    assert search_response.json()["items"][0]["name"] == "Siddharth Malhotra"
 
-
-def test_search_by_email(seeded_env):
-    resp = seeded_env["client"].get(
-        "/api/leads",
-        params={"search": "kabir@apexbuild.co"},
-        headers=seeded_env["admin_headers"],
-    )
-    assert resp.status_code == 200
-    items = resp.json()["items"]
-    assert len(items) == 1
-    assert items[0]["name"] == "Kabir Malhotra"
-
-
-def test_search_by_company(seeded_env):
-    resp = seeded_env["client"].get(
-        "/api/leads",
-        params={"search": "Lumina EdTech"},
-        headers=seeded_env["admin_headers"],
-    )
-    assert resp.status_code == 200
-    items = resp.json()["items"]
-    assert len(items) == 1
-    assert items[0]["name"] == "Nisha Verma"
-
-
-def test_filter_by_stage(seeded_env):
-    resp = seeded_env["client"].get(
-        "/api/leads",
+    stage_response = client.get(
+        "/api/v1/leads",
         params={"stage": "Proposal"},
-        headers=seeded_env["admin_headers"],
+        headers=auth_headers["admin"],
     )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["total"] == 1
-    assert data["items"][0]["stage"] == "Proposal"
+    assert stage_response.status_code == 200
+    assert stage_response.json()["total"] == 1
 
-
-def test_filter_by_source(seeded_env):
-    resp = seeded_env["client"].get(
-        "/api/leads",
+    source_response = client.get(
+        "/api/v1/leads",
         params={"source": "Referral"},
-        headers=seeded_env["admin_headers"],
+        headers=auth_headers["admin"],
     )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["total"] == 1
-    assert data["items"][0]["source"] == "Referral"
+    assert source_response.status_code == 200
+    assert source_response.json()["total"] == 1
 
-
-def test_admin_can_filter_by_assigned_to(seeded_env):
-    sales_two_id = seeded_env["sales_two"].id
-    resp = seeded_env["client"].get(
-        "/api/leads",
-        params={"assigned_to": sales_two_id},
-        headers=seeded_env["admin_headers"],
+    assigned_response = client.get(
+        "/api/v1/leads",
+        params={"assigned_to": "usr-sales-2"},
+        headers=auth_headers["admin"],
     )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["total"] == 12  # Kabir + 11 odd Prospects
-    assert all(item["assigned_to"] == sales_two_id for item in data["items"])
+    assert assigned_response.status_code == 200
+    assert assigned_response.json()["total"] == 2
 
 
-def test_sales_cannot_use_assigned_to_filter(seeded_env):
-    resp = seeded_env["client"].get(
-        "/api/leads",
-        params={"assigned_to": seeded_env["sales_two"].id},
-        headers=seeded_env["sales_headers"],
+def test_sales_rep_cannot_filter_by_assigned_user(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    response = client.get(
+        "/api/v1/leads",
+        params={"assigned_to": "usr-sales-2"},
+        headers=auth_headers["sales_one"],
     )
-    assert resp.status_code == 403
+
+    assert response.status_code == 403
 
 
-def test_pagination_returns_20_records_per_page(seeded_env):
-    page_1 = seeded_env["client"].get(
-        "/api/leads",
-        params={"page": 1},
-        headers=seeded_env["admin_headers"],
+def test_lead_list_pagination(
+    client: TestClient,
+    test_db_session: Session,
+    seeded_data: Dict[str, object],
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    admin: User = seeded_data["admin"]  # type: ignore[assignment]
+    now = datetime.now(timezone.utc)
+
+    extra_leads = [
+        Lead(
+            id=f"LD-PAGE-{index:03d}",
+            name=f"Pagination Lead {index:02d}",
+            phone=f"980000{index:04d}",
+            email=f"pagination{index}@example.org",
+            company=f"Pagination Company {index}",
+            source="Website",
+            stage="New",
+            expected_value=1000,
+            assigned_to=admin.id,
+            created_by=admin.id,
+            created_at=now + timedelta(minutes=index),
+        )
+        for index in range(1, 21)
+    ]
+
+    test_db_session.add_all(extra_leads)
+    test_db_session.commit()
+
+    page_one = client.get(
+        "/api/v1/leads",
+        params={"page": 1, "limit": 20},
+        headers=auth_headers["admin"],
     )
-    page_2 = seeded_env["client"].get(
-        "/api/leads",
-        params={"page": 2},
-        headers=seeded_env["admin_headers"],
+    page_two = client.get(
+        "/api/v1/leads",
+        params={"page": 2, "limit": 20},
+        headers=auth_headers["admin"],
     )
-    assert page_1.status_code == 200
-    assert page_2.status_code == 200
-    assert len(page_1.json()["items"]) == 20
-    assert len(page_2.json()["items"]) == 5
-    ids_p1 = {item["id"] for item in page_1.json()["items"]}
-    ids_p2 = {item["id"] for item in page_2.json()["items"]}
-    assert ids_p1.isdisjoint(ids_p2)
+
+    assert page_one.status_code == 200
+    assert page_two.status_code == 200
+    assert len(page_one.json()["items"]) == 20
+    assert len(page_two.json()["items"]) == 5
+    assert page_one.json()["total"] == 25
+    assert page_one.json()["total_pages"] == 2
+
+    page_one_ids = {
+        item["id"]
+        for item in page_one.json()["items"]
+    }
+    page_two_ids = {
+        item["id"]
+        for item in page_two.json()["items"]
+    }
+    assert page_one_ids.isdisjoint(page_two_ids)
 
 
-def test_newest_leads_appear_first(seeded_env):
-    resp = seeded_env["client"].get("/api/leads", headers=seeded_env["admin_headers"])
-    assert resp.status_code == 200
-    items = resp.json()["items"]
-    timestamps = [item["created_at"] for item in items]
-    assert timestamps == sorted(timestamps, reverse=True)
-    assert items[0]["name"] == "Prospect 21"
-
-
-def test_admin_can_delete_lead(seeded_env):
-    target_id = seeded_env["client"].get(
-        "/api/leads",
-        params={"search": "Aarav"},
-        headers=seeded_env["admin_headers"],
-    ).json()["items"][0]["id"]
-
-    delete_resp = seeded_env["client"].delete(
-        f"/api/leads/{target_id}",
-        headers=seeded_env["admin_headers"],
-    )
-    assert delete_resp.status_code == 200
-    assert delete_resp.json()["deleted_id"] == target_id
-    assert seeded_env["db"].get(Lead, target_id) is None
-
-
-def test_sales_cannot_delete_lead(seeded_env):
-    target_id = seeded_env["client"].get(
-        "/api/leads",
-        params={"search": "Aarav"},
-        headers=seeded_env["sales_headers"],
-    ).json()["items"][0]["id"]
-
-    delete_resp = seeded_env["client"].delete(
-        f"/api/leads/{target_id}",
-        headers=seeded_env["sales_headers"],
-    )
-    assert delete_resp.status_code == 403
-    assert seeded_env["db"].get(Lead, target_id) is not None
-
-
-def test_delete_non_existing_lead_returns_404(seeded_env):
-    resp = seeded_env["client"].delete(
-        "/api/leads/999999",
-        headers=seeded_env["admin_headers"],
-    )
-    assert resp.status_code == 404
-    assert resp.json()["detail"] == "Lead not found."
-
-
-def test_unauthenticated_requests_rejected(seeded_env):
-    get_resp = seeded_env["client"].get("/api/leads")
-    post_resp = seeded_env["client"].post(
-        "/api/leads",
-        json={"name": "Test Lead", "phone": "9876543210", "source": "Website"},
-    )
-    del_resp = seeded_env["client"].delete("/api/leads/1")
-    bad_token_resp = seeded_env["client"].get(
-        "/api/leads",
-        headers={"Authorization": "Bearer invalid.jwt.token"},
-    )
-    assert get_resp.status_code == 401
-    assert post_resp.status_code == 401
-    assert del_resp.status_code == 401
-    assert bad_token_resp.status_code == 401
-
-
-def test_admin_can_create_lead_and_persists_in_list(seeded_env):
-    create_resp = seeded_env["client"].post(
-        "/api/leads",
+def test_admin_can_create_lead(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    response = client.post(
+        "/api/v1/leads",
         json={
             "name": "Zoya Khan",
             "phone": "9811220099",
@@ -392,45 +376,135 @@ def test_admin_can_create_lead_and_persists_in_list(seeded_env):
             "company": "Acme Corp",
             "source": "Website",
             "stage": "New",
-            "assigned_to": seeded_env["sales_one"].id,
+            "assigned_to": "usr-sales-1",
             "follow_up_at": "2026-12-20",
         },
-        headers=seeded_env["admin_headers"],
+        headers=auth_headers["admin"],
     )
-    assert create_resp.status_code == 201
-    created = create_resp.json()
+
+    assert response.status_code == 201
+    created = response.json()
+
     assert created["name"] == "Zoya Khan"
-    assert created["assigned_to"] == seeded_env["sales_one"].id
-    assert created["assigned_to_name"] == "Sales User"
-    assert seeded_env["db"].get(Lead, created["id"]) is not None
+    assert created["assigned_to"] == "usr-sales-1"
+    assert created["assigned_to_name"] == "Sharayu"
+    assert created["follow_up_at"] == "2026-12-20T00:00:00Z"
 
-    list_resp = seeded_env["client"].get("/api/leads", headers=seeded_env["admin_headers"])
-    assert list_resp.status_code == 200
-    assert list_resp.json()["total"] == 26
-    assert list_resp.json()["items"][0]["name"] == "Zoya Khan"
+    list_response = client.get(
+        "/api/v1/leads",
+        headers=auth_headers["admin"],
+    )
+    assert list_response.status_code == 200
+    assert list_response.json()["total"] == 6
 
 
-def test_sales_create_lead_auto_assigned_and_cannot_assign_other(seeded_env):
-    create_resp = seeded_env["client"].post(
-        "/api/leads",
+def test_sales_rep_create_is_auto_assigned(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    response = client.post(
+        "/api/v1/leads",
         json={
             "name": "Maya Rao",
             "phone": "9822334455",
             "source": "Referral",
         },
-        headers=seeded_env["sales_headers"],
+        headers=auth_headers["sales_one"],
     )
-    assert create_resp.status_code == 201
-    assert create_resp.json()["assigned_to"] == seeded_env["sales_one"].id
 
-    forbidden_resp = seeded_env["client"].post(
-        "/api/leads",
+    assert response.status_code == 201
+    assert response.json()["assigned_to"] == "usr-sales-1"
+
+    forbidden_response = client.post(
+        "/api/v1/leads",
         json={
-            "name": "Blocked Assign",
+            "name": "Blocked Assignment",
             "phone": "9822334456",
             "source": "Referral",
-            "assigned_to": seeded_env["sales_two"].id,
+            "assigned_to": "usr-sales-2",
         },
-        headers=seeded_env["sales_headers"],
+        headers=auth_headers["sales_one"],
     )
-    assert forbidden_resp.status_code == 403
+    assert forbidden_response.status_code == 403
+
+
+def test_admin_can_delete_lead(
+    client: TestClient,
+    test_db_session: Session,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    delete_response = client.delete(
+        "/api/v1/leads/LD-1001",
+        headers=auth_headers["admin"],
+    )
+
+    assert delete_response.status_code == 200
+    assert delete_response.json()["deleted_id"] == "LD-1001"
+    assert test_db_session.get(Lead, "LD-1001") is None
+
+
+def test_sales_rep_cannot_delete_lead(
+    client: TestClient,
+    test_db_session: Session,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    delete_response = client.delete(
+        "/api/v1/leads/LD-1001",
+        headers=auth_headers["sales_one"],
+    )
+
+    assert delete_response.status_code == 403
+    assert test_db_session.get(Lead, "LD-1001") is not None
+
+
+def test_delete_non_existing_lead_returns_404(
+    client: TestClient,
+    auth_headers: Dict[str, Dict[str, str]],
+) -> None:
+    response = client.delete(
+        "/api/v1/leads/LD-9999",
+        headers=auth_headers["admin"],
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Lead not found."
+
+
+def test_unauthorized_requests_are_rejected(
+    client: TestClient,
+) -> None:
+    get_response = client.get("/api/v1/leads")
+    post_response = client.post(
+        "/api/v1/leads",
+        json={
+            "name": "Test Lead",
+            "phone": "9876543210",
+            "source": "Website",
+        },
+    )
+    delete_response = client.delete("/api/v1/leads/LD-1001")
+    bad_token_response = client.get(
+        "/api/v1/leads",
+        headers={"Authorization": "Bearer invalid.jwt.token"},
+    )
+
+    assert get_response.status_code == 401
+    assert post_response.status_code == 401
+    assert delete_response.status_code == 401
+    assert bad_token_response.status_code == 401
+
+
+def test_unauthorized_requests_and_dependency_override(
+    client: TestClient,
+    seeded_data: Dict[str, object],
+) -> None:
+    """Protected endpoints support dependency overrides."""
+    admin_user: User = seeded_data["admin"]  # type: ignore[assignment]
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+
+    try:
+        response = client.get("/api/v1/leads/LD-1004")
+        assert response.status_code == 200
+        assert response.json()["id"] == "LD-1004"
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)

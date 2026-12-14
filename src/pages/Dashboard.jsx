@@ -1,8 +1,6 @@
 import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Button from '../components/common/Button';
 import Card from '../components/common/Card';
-import PageHeader from '../components/common/PageHeader';
 import SummaryCard from '../components/common/SummaryCard';
 import SourceDonutChart from '../components/dashboard/SourceDonutChart';
 import StageBarChart from '../components/dashboard/StageBarChart';
@@ -11,7 +9,6 @@ import {
   IconCalendar,
   IconCalendarPlus,
   IconPieChart,
-  IconPlus,
   IconRupee,
   IconTrendingUp,
   IconTrophy,
@@ -19,12 +16,32 @@ import {
 } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
+import { useToast } from '../context/ToastContext';
 import { getSourceColor, LEAD_STAGES } from '../data/mockLeads';
-import { formatDisplayDate, formatINR } from '../utils/formatters';
+import { getApiErrorMessage } from '../services/api';
+import { formatINR } from '../utils/formatters';
+
+function getFollowUpDateParts(value) {
+  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return { month: '—', day: '—' };
+
+  return {
+    month: date.toLocaleString('en-IN', { month: 'short' }).toUpperCase(),
+    day: date.getDate(),
+  };
+}
+
+const STAGE_BADGE_CLASSES = {
+  New: 'bg-[#DBEAFE] text-[#1D4ED8] dark:bg-[#1D4ED8]/20 dark:text-[#93C5FD]',
+  Qualified: 'bg-[#CCFBF1] text-[#0F766E] dark:bg-[#0F766E]/20 dark:text-[#5EEAD4]',
+  Proposal: 'bg-[#FEF3C7] text-[#B45309] dark:bg-[#B45309]/20 dark:text-[#FCD34D]',
+  Contacted: 'bg-[#EDE9FE] text-[#6D28D9] dark:bg-[#6D28D9]/20 dark:text-[#C4B5FD]',
+};
 
 export default function Dashboard() {
   const { user, isAdmin } = useAuth();
-  const { leads } = useLeads();
+  const { leads, refreshLeads } = useLeads();
+  const { showToast } = useToast();
   const navigate = useNavigate();
 
   const visibleLeads = useMemo(() => {
@@ -117,44 +134,52 @@ export default function Dashboard() {
     year: 'numeric',
   });
 
+  const handleDashboardNavigation = (path) => {
+    navigate(path);
+    refreshLeads().catch((error) => {
+      showToast({
+        title: 'Unable to refresh leads',
+        message: getApiErrorMessage(error),
+        type: 'error',
+      });
+    });
+  };
+
   const handleStageBarClick = (stage) => {
-    navigate(`/leads?stage=${encodeURIComponent(stage)}`);
+    handleDashboardNavigation(`/leads?stage=${encodeURIComponent(stage)}`);
   };
 
   return (
-    <div className="animate-fade-in space-y-6">
-      <PageHeader
-        title="Sales Dashboard"
-        subtitle={
-          isAdmin
-            ? `Overall CRM performance across all teams • ${monthLabel}`
-            : `Your sales performance (${user?.name}) • ${monthLabel}`
-        }
-        actions={
-          <>
-            <Button variant="secondary" onClick={() => navigate('/pipeline')}>
-              Open Pipeline
-            </Button>
-            <Button variant="secondary" onClick={() => navigate('/leads')}>
-              View All Leads
-            </Button>
-            <Button onClick={() => navigate('/leads/new')}>
-              <IconPlus className="w-4 h-4" />
-              <span>Add New Lead</span>
-            </Button>
-          </>
-        }
-      />
+    <div className="animate-fade-in space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-brand-primary">
+            {isAdmin ? 'Administrator Overview' : 'Sales Overview'}
+          </p>
+          <h1 className="mt-1 text-2xl sm:text-[1.75rem] font-bold tracking-tight text-[#17183E] dark:text-ink-primary">
+            Hello {user?.name || 'there'}! <span aria-hidden="true">👋</span>
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Here&apos;s what&apos;s happening with your leads today.
+          </p>
+        </div>
+        <div className="inline-flex items-center gap-2 self-start sm:self-auto rounded-xl border border-[#E2E4F3] bg-white/80 px-3 py-1.5 text-xs font-semibold text-[#383A61] shadow-sm dark:border-line dark:bg-surface-card dark:text-ink-secondary">
+          <IconCalendar className="w-4 h-4 text-brand-primary" />
+          {monthLabel}
+        </div>
+      </div>
 
-      {/* 5 Required KPI Number Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-3">
         <SummaryCard
           title="Total Leads"
           value={summary.totalLeads}
           subtitle={isAdmin ? 'All team leads' : 'Assigned to you'}
           icon={IconUsers}
           tone="blue"
-          onClick={() => navigate('/leads')}
+          colorful
+          compact
+          sparklineType="bars"
+          onClick={() => handleDashboardNavigation('/leads')}
         />
         <SummaryCard
           title="New This Month"
@@ -162,7 +187,9 @@ export default function Dashboard() {
           subtitle={monthLabel}
           icon={IconCalendarPlus}
           tone="violet"
-          onClick={() => navigate('/leads')}
+          colorful
+          compact
+          onClick={() => handleDashboardNavigation('/leads')}
         />
         <SummaryCard
           title="Won Leads"
@@ -170,7 +197,10 @@ export default function Dashboard() {
           subtitle="Closed-won deals"
           icon={IconTrophy}
           tone="emerald"
-          onClick={() => navigate('/leads?stage=Won')}
+          colorful
+          compact
+          sparklineType="trend-arrow"
+          onClick={() => handleDashboardNavigation('/leads?stage=Won')}
         />
         <SummaryCard
           title="Conversion Rate"
@@ -178,7 +208,9 @@ export default function Dashboard() {
           subtitle={`${summary.wonLeads} won / ${summary.wonLeads + summary.lostLeads} closed`}
           icon={IconTrendingUp}
           tone="amber"
-          onClick={() => navigate('/leads')}
+          colorful
+          compact
+          onClick={() => handleDashboardNavigation('/leads')}
         />
         <SummaryCard
           title="Open Pipeline Value"
@@ -186,17 +218,20 @@ export default function Dashboard() {
           subtitle="Excludes Won & Lost"
           icon={IconRupee}
           tone="indigo"
-          onClick={() => navigate('/pipeline')}
+          colorful
+          compact
+          showSparkline={false}
+          onClick={() => handleDashboardNavigation('/pipeline')}
         />
       </div>
 
       {/* Charts Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <Card className="lg:col-span-7 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <Card className="lg:col-span-7 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-brand-secondary text-brand-primary flex items-center justify-center">
-                <IconBarChart className="w-[18px] h-[18px]" />
+              <div className="w-8 h-8 rounded-xl bg-brand-secondary text-brand-primary flex items-center justify-center">
+                <IconBarChart className="w-4 h-4" />
               </div>
               <div>
                 <h2 className="text-base font-bold text-ink-primary">Leads by Stage</h2>
@@ -223,10 +258,10 @@ export default function Dashboard() {
           )}
         </Card>
 
-        <Card className="lg:col-span-5 p-6">
-          <div className="flex items-center gap-2.5 mb-5">
-            <div className="w-9 h-9 rounded-xl bg-brand-accentSoft text-[#1E7C6C] dark:text-[#7CE0CF] flex items-center justify-center">
-              <IconPieChart className="w-[18px] h-[18px]" />
+        <Card className="lg:col-span-5 p-4">
+          <div className="flex items-center gap-2.5 mb-3">
+            <div className="w-8 h-8 rounded-xl bg-brand-accentSoft text-[#1E7C6C] dark:text-[#7CE0CF] flex items-center justify-center">
+              <IconPieChart className="w-4 h-4" />
             </div>
             <div>
               <h2 className="text-base font-bold text-ink-primary">Leads by Source</h2>
@@ -254,11 +289,11 @@ export default function Dashboard() {
       </div>
 
       {/* Upcoming Follow-ups Quick List */}
-      <Card className="p-6">
-        <div className="flex items-center justify-between gap-3 mb-4">
+      <Card className="p-3">
+        <div className="-mx-3 -mt-3 mb-2 flex items-center justify-between gap-3 rounded-2xl border-[1.5px] border-[#e9d5ff] bg-[#f3e8ff] px-3 py-2.5 dark:border-[#4E416B] dark:bg-[#382F4D]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-brand-secondary text-brand-primary flex items-center justify-center">
-              <IconCalendar className="w-[18px] h-[18px]" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#4B2679] text-white dark:bg-[#8B46E8]">
+              <IconCalendar className="w-4 h-4" />
             </div>
             <div>
               <h2 className="text-base font-bold text-ink-primary">Upcoming Follow-ups</h2>
@@ -267,9 +302,13 @@ export default function Dashboard() {
               </p>
             </div>
           </div>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/follow-ups')}>
-            Open Follow-ups
-          </Button>
+          <button
+            type="button"
+            onClick={() => navigate('/follow-ups')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-brand-primary hover:text-brand-primaryHover"
+          >
+            View All <span aria-hidden="true">→</span>
+          </button>
         </div>
 
         <div className="divide-y divide-line">
@@ -278,37 +317,70 @@ export default function Dashboard() {
               No pending follow-ups scheduled.
             </p>
           ) : (
-            upcomingFollowUps.map((lead) => (
-              <div
-                key={lead.id}
-                className="py-3 flex items-center justify-between gap-3 hover:bg-surface-hover/60 -mx-2 px-2 rounded-xl transition-colors"
-              >
-                <div className="min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/leads/${lead.id}`)}
-                    className="text-sm font-semibold text-ink-primary hover:text-brand-primary hover:underline truncate block text-left"
-                  >
-                    {lead.name}
-                  </button>
-                  <p className="text-xs text-ink-secondary truncate">
-                    {lead.company || 'Individual'} • {lead.assignedTo} • {lead.stage}
-                  </p>
+            upcomingFollowUps.map((lead) => {
+              const date = getFollowUpDateParts(lead.followUpDate);
+              return (
+                <div
+                  key={lead.id}
+                  className="py-1 flex items-center justify-between gap-3 hover:bg-surface-hover/60 -mx-2 px-2 rounded-xl transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 shrink-0 flex flex-col items-center justify-center rounded-xl border border-[#E2E4F3] bg-[#F2F4FF] text-[#383A61] dark:border-line dark:bg-surface-muted dark:text-ink-secondary">
+                      <span className="text-[9px] font-bold uppercase leading-none">
+                        {date.month}
+                      </span>
+                      <span className="mt-1 text-base font-bold leading-none">
+                        {date.day}
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/leads/${lead.id}`)}
+                        className="text-sm font-semibold text-ink-primary hover:text-brand-primary hover:underline truncate block text-left"
+                      >
+                        {lead.name}
+                      </button>
+                      <p className="text-xs text-ink-secondary truncate">
+                        {lead.company || 'Individual'} • {lead.assignedTo}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-[10px] font-semibold whitespace-nowrap ${
+                        STAGE_BADGE_CLASSES[lead.stage] ||
+                        'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {lead.stage}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/leads/${lead.id}`)}
+                      aria-label={`View details for ${lead.name}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E2E8F0] bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-ink-secondary hover:bg-white hover:text-brand-primary dark:border-line dark:bg-surface-card dark:hover:bg-surface-hover"
+                    >
+                      View Details
+                      <svg
+                        className="h-3 w-3"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="m6 3 5 5-5 5"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
-                <div className="text-right shrink-0">
-                  <p className="text-xs font-semibold text-brand-primary">
-                    {formatDisplayDate(lead.followUpDate)}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/leads/${lead.id}`)}
-                    className="text-[11px] font-semibold text-ink-muted hover:text-brand-primary hover:underline mt-0.5"
-                  >
-                    View Details
-                  </button>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </Card>

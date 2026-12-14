@@ -15,7 +15,6 @@ import {
 } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { SESSION_DURATION_HOURS } from '../data/mockUsers';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -134,7 +133,7 @@ export default function Login() {
       }
       showToast({
         title: `Welcome back, ${result.user.name}`,
-        message: `Signed in as ${result.user.role} (${SESSION_DURATION_HOURS}-hour session started).`,
+        message: `Signed in as ${result.user.role}.`,
         type: 'success',
       });
       navigate('/dashboard', { replace: true });

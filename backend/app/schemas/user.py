@@ -1,24 +1,26 @@
+"""Pydantic schemas for public user data."""
+
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr
 
-UserRole = Literal["admin", "sales"]
+UserRole = Literal["Admin", "Sales", "Sales Rep"]
 
 
 class UserSummary(BaseModel):
-    """Public user info returned inside the login response."""
+    """Public user information returned without exposing the password hash."""
 
-    id: int
+    id: str
     name: str
     email: EmailStr
     role: UserRole
+    created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
 
 class UserMeResponse(UserSummary):
-    """Current authenticated user profile returned by GET /api/auth/me."""
+    """Current authenticated user profile returned by GET /api/v1/auth/me."""
 
     is_active: bool
-
-    model_config = ConfigDict(from_attributes=True)

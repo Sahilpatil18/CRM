@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ActivityTimeline from '../components/activity/ActivityTimeline';
 import Badge from '../components/common/Badge';
@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
 import { LEAD_STAGES } from '../data/mockLeads';
+import { activitiesApi, getApiErrorMessage, mapActivityFromApi } from '../services/api';
 import { formatDisplayDate, formatINR, isOverdueLead } from '../utils/formatters';
 
 export default function LeadDetails() {
@@ -31,8 +32,44 @@ export default function LeadDetails() {
   const { showToast } = useToast();
 
   const [showLostModal, setShowLostModal] = useState(false);
+  const [apiActivityState, setApiActivityState] = useState({
+    leadId: null,
+    activities: [],
+  });
 
   const lead = useMemo(() => leads.find((item) => item.id === id) || null, [leads, id]);
+
+  useEffect(() => {
+    if (!lead?.id) return undefined;
+
+    let cancelled = false;
+    setApiActivityState({ leadId: lead.id, activities: [] });
+
+    activitiesApi
+      .listByLead(lead.id)
+      .then((response) => {
+        if (!cancelled) {
+          setApiActivityState({
+            leadId: lead.id,
+            activities: response.data.map(mapActivityFromApi).filter(Boolean),
+          });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          console.error('Backend activity fetch failed:', getApiErrorMessage(error));
+          showToast({
+            title: 'Unable to load activity history',
+            message: getApiErrorMessage(error),
+            type: 'error',
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [lead?.id, lead?.updatedAt, showToast]);
 
   const canViewLead = useMemo(() => {
     if (!lead) return false;
@@ -40,10 +77,18 @@ export default function LeadDetails() {
     return lead.assignedTo === user?.name;
   }, [lead, isAdmin, user?.name]);
 
-  const leadActivities = useMemo(
-    () => (lead ? getActivitiesByLeadId(lead.id, lead) : []),
-    [lead, getActivitiesByLeadId]
-  );
+  const leadActivities = useMemo(() => {
+    if (!lead) return [];
+    const localActivities = getActivitiesByLeadId(lead.id, lead);
+    const remoteActivities =
+      apiActivityState.leadId === lead.id ? apiActivityState.activities : [];
+    const uniqueActivities = new Map(
+      [...localActivities, ...remoteActivities].map((activity) => [activity.id, activity])
+    );
+    return [...uniqueActivities.values()].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [lead, getActivitiesByLeadId, apiActivityState]);
 
   if (!lead || !canViewLead) {
     return (
@@ -67,28 +112,44 @@ export default function LeadDetails() {
 
   const overdue = isOverdueLead(lead);
 
-  const handleStageSelect = (nextStage) => {
+  const handleStageSelect = async (nextStage) => {
     if (nextStage === lead.stage) return;
     if (nextStage === 'Lost') {
       setShowLostModal(true);
       return;
     }
-    updateLead(lead.id, { stage: nextStage, lostReason: '' });
-    showToast({
-      title: 'Stage updated',
-      message: `${lead.name} moved to ${nextStage}.`,
-      type: 'success',
-    });
+    try {
+      await updateLead(lead.id, { stage: nextStage, lostReason: '' });
+      showToast({
+        title: 'Stage updated',
+        message: `${lead.name} moved to ${nextStage}.`,
+        type: 'success',
+      });
+    } catch (error) {
+      showToast({
+        title: 'Unable to update stage',
+        message: getApiErrorMessage(error, 'Please try again.'),
+        type: 'error',
+      });
+    }
   };
 
-  const handleConfirmLost = (reason) => {
-    updateLead(lead.id, { stage: 'Lost', lostReason: reason });
-    setShowLostModal(false);
-    showToast({
-      title: 'Lead marked as Lost',
-      message: `Saved lost reason for ${lead.name}.`,
-      type: 'success',
-    });
+  const handleConfirmLost = async (reason) => {
+    try {
+      await updateLead(lead.id, { stage: 'Lost', lostReason: reason });
+      setShowLostModal(false);
+      showToast({
+        title: 'Lead marked as Lost',
+        message: `Saved lost reason for ${lead.name}.`,
+        type: 'success',
+      });
+    } catch (error) {
+      showToast({
+        title: 'Unable to update stage',
+        message: getApiErrorMessage(error, 'Please try again.'),
+        type: 'error',
+      });
+    }
   };
 
   return (

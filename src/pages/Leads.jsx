@@ -1,20 +1,27 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import Button from '../components/common/Button';
 import Modal from '../components/common/Modal';
 import SearchBar from '../components/common/SearchBar';
+import SummaryCard from '../components/common/SummaryCard';
 import LeadDetailModal from '../components/leads/LeadDetailModal';
 import LeadsTable from '../components/leads/LeadsTable';
 import {
   IconAlertCircle,
+  IconCalendarPlus,
   IconChevronRight,
+  IconDownload,
   IconPlus,
   IconTrash,
+  IconTrendingUp,
+  IconTrophy,
+  IconUsers,
 } from '../components/common/Icons';
 import { useAuth } from '../context/AuthContext';
+import { useLeads } from '../context/LeadsContext';
 import { useToast } from '../context/ToastContext';
 import { LEAD_SOURCES, LEAD_STAGES } from '../data/mockLeads';
-import { getApiErrorMessage, leadsApi } from '../services/api';
+import { getApiErrorMessage, leadsApi, mapLeadFromApi } from '../services/api';
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 350;
@@ -29,18 +36,19 @@ const STAGE_DOT_COLORS = {
   Lost: 'bg-[#D95357]',
 };
 
-function mapLeadForModal(apiLead) {
-  if (!apiLead) return null;
+function mapLeadForModal(lead) {
+  if (!lead) return null;
   return {
-    ...apiLead,
-    assignedTo: apiLead.assigned_to_name || 'Unassigned',
-    followUpDate: apiLead.follow_up_at || '',
-    dateAdded: apiLead.created_at || '',
+    ...lead,
+    assignedTo: lead.assignedTo || lead.assigned_to_name || 'Unassigned',
+    followUpDate: lead.followUpDate || lead.follow_up_at || lead.follow_up_date || '',
+    dateAdded: lead.dateAdded || lead.created_at || '',
   };
 }
 
 export default function Leads() {
   const { user, isAdmin } = useAuth();
+  const { leads: allLeads, refreshLeads } = useLeads();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -56,18 +64,17 @@ export default function Leads() {
   const [sourceFilter, setSourceFilter] = useState('All');
   const [assignedFilter, setAssignedFilter] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
-
-  const [leads, setLeads] = useState([]);
+  const [pageLeads, setPageLeads] = useState([]);
   const [assignees, setAssignees] = useState([]);
   const [totalItems, setTotalItems] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isExporting, setIsExporting] = useState(false);
 
   const [viewingLead, setViewingLead] = useState(null);
   const [deletingLead, setDeletingLead] = useState(null);
   const [deletingSubmitting, setDeletingSubmitting] = useState(false);
-
   const requestSeqRef = useRef(0);
 
   useEffect(() => {
@@ -79,16 +86,13 @@ export default function Leads() {
     setSearchInput(globalSearch);
   }, [globalSearch]);
 
-  // Debounce search input before sending GET /api/leads
   useEffect(() => {
     const timer = setTimeout(() => {
-      const normalized = searchInput.trim();
-      setDebouncedSearch(normalized);
+      setDebouncedSearch(searchInput.trim());
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Reset admin-only filter when logged-in user is not Admin
   useEffect(() => {
     if (!isAdmin && assignedFilter !== 'All') {
       setAssignedFilter('All');
@@ -108,7 +112,7 @@ export default function Leads() {
       if (debouncedSearch) params.search = debouncedSearch;
       if (stageFilter && stageFilter !== 'All') params.stage = stageFilter;
       if (sourceFilter && sourceFilter !== 'All') params.source = sourceFilter;
-      if (isAdmin && assignedFilter && assignedFilter !== 'All') {
+      if (isAdmin && assignedFilter !== 'All') {
         params.assigned_to = Number(assignedFilter);
       }
 
@@ -116,32 +120,51 @@ export default function Leads() {
       if (reqId !== requestSeqRef.current) return;
 
       const data = response.data || {};
-      setLeads(Array.isArray(data.items) ? data.items : []);
-      setTotalItems(Number(data.total) || 0);
-      setTotalPages(Number(data.total_pages) || 0);
+      setPageLeads(
+        Array.isArray(data.items)
+          ? data.items.map(mapLeadFromApi).filter(Boolean)
+          : []
+      );
+      const nextTotal = Number(data.total) || 0;
+      const apiTotalPages = Number(data.total_pages);
+      setTotalItems(nextTotal);
+      setTotalPages(
+        Number.isFinite(apiTotalPages) && apiTotalPages > 0
+          ? apiTotalPages
+          : Math.max(1, Math.ceil(nextTotal / PAGE_SIZE))
+      );
       if (Array.isArray(data.assignees)) {
         setAssignees(data.assignees);
       }
-    } catch (err) {
+    } catch (error) {
       if (reqId !== requestSeqRef.current) return;
-      const status = err?.response?.status;
-      if (status !== 401) {
-        setErrorMsg(getApiErrorMessage(err, 'Unable to load leads from the server.'));
+      if (error?.response?.status !== 401) {
+        setErrorMsg(getApiErrorMessage(error, 'Unable to load leads from the server.'));
       }
     } finally {
       if (reqId === requestSeqRef.current) {
         setLoading(false);
       }
     }
-  }, [currentPage, debouncedSearch, stageFilter, sourceFilter, assignedFilter, isAdmin]);
+  }, [
+    currentPage,
+    debouncedSearch,
+    stageFilter,
+    sourceFilter,
+    assignedFilter,
+    isAdmin,
+  ]);
 
   useEffect(() => {
     fetchLeads();
+    return () => {
+      requestSeqRef.current += 1;
+    };
   }, [fetchLeads, user?.id]);
 
-  const handleSearchChange = (val) => {
-    setSearchInput(val);
-    if (setGlobalSearch) setGlobalSearch(val);
+  const handleSearchChange = (value) => {
+    setSearchInput(value);
+    if (setGlobalSearch) setGlobalSearch(value);
     setCurrentPage(1);
   };
 
@@ -157,6 +180,41 @@ export default function Leads() {
     setSearchParams(nextParams, { replace: true });
   };
 
+  const handleSummaryCardClick = (nextStage) => {
+    handleStageFilterChange(nextStage);
+    void refreshLeads().catch((error) => {
+      showToast({
+        title: 'Unable to refresh leads',
+        message: getApiErrorMessage(error),
+        type: 'error',
+      });
+    });
+  };
+
+  const roleScopedLeads = useMemo(
+    () =>
+      isAdmin
+        ? allLeads
+        : allLeads.filter((lead) => lead.assignedTo === user?.name),
+    [allLeads, isAdmin, user?.name]
+  );
+
+  const summary = useMemo(() => {
+    const total = roleScopedLeads.length;
+    const fresh = roleScopedLeads.filter((lead) => lead.stage === 'New').length;
+    const inProgress = roleScopedLeads.filter((lead) =>
+      ['Contacted', 'Qualified', 'Proposal'].includes(lead.stage)
+    ).length;
+    const won = roleScopedLeads.filter((lead) => lead.stage === 'Won').length;
+    return { total, fresh, inProgress, won };
+  }, [roleScopedLeads]);
+
+  const hasActiveFilters =
+    Boolean(searchInput.trim()) ||
+    stageFilter !== 'All' ||
+    sourceFilter !== 'All' ||
+    (isAdmin && assignedFilter !== 'All');
+
   const handleSourceFilterChange = (nextSource) => {
     setSourceFilter(nextSource);
     setCurrentPage(1);
@@ -167,12 +225,6 @@ export default function Leads() {
     setCurrentPage(1);
   };
 
-  const hasActiveFilters =
-    Boolean(searchInput.trim()) ||
-    stageFilter !== 'All' ||
-    sourceFilter !== 'All' ||
-    (isAdmin && assignedFilter !== 'All');
-
   const clearFilters = () => {
     setSearchInput('');
     setDebouncedSearch('');
@@ -181,6 +233,43 @@ export default function Leads() {
     setSourceFilter('All');
     setAssignedFilter('All');
     setCurrentPage(1);
+  };
+
+  const handleExportCsv = async () => {
+    setIsExporting(true);
+    try {
+      const params = {
+        search: debouncedSearch || undefined,
+        stage: stageFilter === 'All' ? undefined : stageFilter,
+        source: sourceFilter === 'All' ? undefined : sourceFilter,
+        assigned_to: assignedFilter === 'All' ? undefined : Number(assignedFilter),
+      };
+      const response = await leadsApi.exportCsv(params);
+      const objectUrl = URL.createObjectURL(response.data);
+      const link = document.createElement('a');
+      const disposition = response.headers['content-disposition'] || '';
+      const filename =
+        disposition.match(/filename="?([^"]+)"?/i)?.[1] ||
+        `leads-${new Date().toISOString().slice(0, 10)}.csv`;
+
+      link.href = objectUrl;
+      link.download = filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      showToast({
+        title: 'CSV exported',
+        message: `Downloaded ${totalItems} ${totalItems === 1 ? 'lead' : 'leads'} to ${filename}.`,
+        type: 'success',
+      });
+    } catch (error) {
+      showToast({
+        title: 'Unable to export CSV',
+        message: getApiErrorMessage(error, 'Please try again.'),
+        type: 'error',
+      });
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const confirmDelete = async () => {
@@ -195,15 +284,22 @@ export default function Leads() {
         message: `${deletedName} has been removed from the database.`,
         type: 'success',
       });
-      if (leads.length === 1 && currentPage > 1) {
-        setCurrentPage((p) => Math.max(1, p - 1));
+      void refreshLeads().catch((error) => {
+        showToast({
+          title: 'Unable to refresh leads',
+          message: getApiErrorMessage(error),
+          type: 'error',
+        });
+      });
+      if (pageLeads.length === 1 && currentPage > 1) {
+        setCurrentPage((page) => Math.max(1, page - 1));
       } else {
         fetchLeads();
       }
-    } catch (err) {
+    } catch (error) {
       showToast({
         title: 'Delete failed',
-        message: getApiErrorMessage(err, 'Could not delete the selected lead.'),
+        message: getApiErrorMessage(error, 'Could not delete the selected lead.'),
         type: 'error',
       });
     } finally {
@@ -215,8 +311,7 @@ export default function Leads() {
 
   return (
     <div className="animate-fade-in space-y-6">
-      {/* Top Page Header (Reference Layout: Breadcrumb + Title + Right KPI Readouts) */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-ink-muted mb-1.5">
             <Link to="/dashboard" className="hover:text-brand-primary transition-colors">
@@ -226,45 +321,112 @@ export default function Leads() {
             <span className="font-medium text-ink-secondary">Leads</span>
           </nav>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink-primary">
-            Leads
+            Leads Management
           </h1>
           <p className="text-sm text-ink-secondary mt-1">
-            {isAdmin
-              ? 'Search, filter, and manage all team sales enquiries.'
-              : 'Search and track the sales enquiries assigned to you.'}
+            Manage, filter, and export your sales enquiries.
           </p>
         </div>
 
-        {/* Real Database Readout Counters */}
-        <div className="flex items-center gap-6 sm:gap-8">
-          <div>
-            <p className="text-xl sm:text-2xl font-bold tracking-tight text-ink-primary">
-              {loading ? '—' : totalItems}
-            </p>
-            <p className="text-xs text-ink-muted">
-              {hasActiveFilters ? 'matching leads' : 'total leads'}
-            </p>
+        <div className="flex flex-col sm:flex-row sm:items-end gap-4">
+          <div className="flex items-center gap-6 sm:gap-8">
+            <div>
+              <p className="text-xl sm:text-2xl font-bold tracking-tight text-ink-primary">
+                {loading ? '—' : totalItems}
+              </p>
+              <p className="text-xs text-ink-muted">
+                {hasActiveFilters ? 'matching leads' : 'total leads'}
+              </p>
+            </div>
+            <div className="h-8 w-px bg-line" aria-hidden="true" />
+            <div>
+              <p className="text-xl sm:text-2xl font-bold tracking-tight text-ink-primary">
+                {loading ? '—' : pageLeads.length}
+              </p>
+              <p className="text-xs text-ink-muted">on this page</p>
+            </div>
+            <div className="h-8 w-px bg-line" aria-hidden="true" />
+            <div>
+              <p className="text-xl sm:text-2xl font-bold tracking-tight text-ink-primary">
+                {currentPage}/{safeTotalPages}
+              </p>
+              <p className="text-xs text-ink-muted">page</p>
+            </div>
           </div>
-          <div className="h-8 w-px bg-line" aria-hidden="true" />
-          <div>
-            <p className="text-xl sm:text-2xl font-bold tracking-tight text-ink-primary">
-              {loading ? '—' : leads.length}
-            </p>
-            <p className="text-xs text-ink-muted">on this page</p>
-          </div>
-          <div className="h-8 w-px bg-line" aria-hidden="true" />
-          <div>
-            <p className="text-xl sm:text-2xl font-bold tracking-tight text-ink-primary">
-              {currentPage}/{safeTotalPages}
-            </p>
-            <p className="text-xs text-ink-muted">page</p>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={handleExportCsv}
+              disabled={totalItems === 0 || isExporting}
+            >
+              <IconDownload className="w-4 h-4" />
+              <span>{isExporting ? 'Exporting...' : 'Export CSV'}</span>
+            </Button>
+            <Button onClick={() => navigate('/leads/new')}>
+              <IconPlus className="w-4 h-4" />
+              <span>Add Lead</span>
+            </Button>
           </div>
         </div>
+      </header>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <SummaryCard
+          title="Total Leads"
+          value={summary.total}
+          subtitle={isAdmin ? 'All team enquiries' : 'Assigned to you'}
+          icon={IconUsers}
+          tone="blue"
+          colorful
+          compact
+          showSparkline={false}
+          loading={loading}
+          onClick={() => handleSummaryCardClick('All')}
+        />
+        <SummaryCard
+          title="New Leads"
+          value={summary.fresh}
+          subtitle="Needs first touchpoint"
+          badgeText="New"
+          icon={IconCalendarPlus}
+          tone="violet"
+          colorful
+          compact
+          showSparkline={false}
+          loading={loading}
+          onClick={() => handleSummaryCardClick('New')}
+        />
+        <SummaryCard
+          title="In Progress"
+          value={summary.inProgress}
+          subtitle="Contacted, Qualified & Proposal"
+          icon={IconTrendingUp}
+          tone="amber"
+          colorful
+          compact
+          showSparkline={false}
+          loading={loading}
+          onClick={() => handleSummaryCardClick('__IN_PROGRESS__')}
+        />
+        <SummaryCard
+          title="Won Leads"
+          value={summary.won}
+          subtitle={
+            summary.total
+              ? `${Math.round((summary.won / summary.total) * 100)}% win rate`
+              : '0% win rate'
+          }
+          icon={IconTrophy}
+          tone="emerald"
+          colorful
+          compact
+          showSparkline={false}
+          loading={loading}
+          onClick={() => handleSummaryCardClick('Won')}
+        />
       </div>
 
-      {/* Main Unified Workspace Card */}
       <section className="rounded-2xl border border-line bg-surface-card shadow-card overflow-hidden theme-transition">
-        {/* Card Header Bar */}
         <div className="px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h2 className="text-base sm:text-lg font-bold text-ink-primary">
@@ -277,21 +439,13 @@ export default function Leads() {
               • Ordered newest first
             </span>
           </div>
-
-          <div className="flex items-center gap-2.5">
-            {hasActiveFilters && (
-              <Button variant="secondary" size="sm" onClick={clearFilters}>
-                Reset Filters
-              </Button>
-            )}
-            <Button size="sm" onClick={() => navigate('/leads/new')}>
-              <IconPlus className="w-4 h-4" />
-              <span>Add Lead</span>
+          {hasActiveFilters && (
+            <Button variant="secondary" size="sm" onClick={clearFilters}>
+              Reset Filters
             </Button>
-          </div>
+          )}
         </div>
 
-        {/* Quick Stage Filter Strip (Reference Horizontal Pill Cards) */}
         <div className="px-5 py-3 border-b border-line bg-surface-muted/25 flex items-center gap-2 overflow-x-auto">
           {['All', ...LEAD_STAGES].map((stageOption) => {
             const active = stageFilter === stageOption;
@@ -319,7 +473,6 @@ export default function Leads() {
           })}
         </div>
 
-        {/* Search & Dropdown Filters */}
         <div className="px-5 py-4 border-b border-line bg-surface-card">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
             <div className={isAdmin ? 'md:col-span-5' : 'md:col-span-6'}>
@@ -347,14 +500,14 @@ export default function Leads() {
               <select
                 id="filter-stage"
                 value={stageFilter}
-                onChange={(e) => handleStageFilterChange(e.target.value)}
+                onChange={(event) => handleStageFilterChange(event.target.value)}
                 className="w-full px-3 py-2.5 rounded-xl border border-line bg-surface-card text-sm text-ink-primary focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none"
               >
                 <option value="All">All Stages</option>
                 <option value="__IN_PROGRESS__">In Progress</option>
-                {LEAD_STAGES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
+                {LEAD_STAGES.map((stage) => (
+                  <option key={stage} value={stage}>
+                    {stage}
                   </option>
                 ))}
               </select>
@@ -370,13 +523,13 @@ export default function Leads() {
               <select
                 id="filter-source"
                 value={sourceFilter}
-                onChange={(e) => handleSourceFilterChange(e.target.value)}
+                onChange={(event) => handleSourceFilterChange(event.target.value)}
                 className="w-full px-3 py-2.5 rounded-xl border border-line bg-surface-card text-sm text-ink-primary focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none"
               >
                 <option value="All">All Sources</option>
-                {LEAD_SOURCES.map((src) => (
-                  <option key={src} value={src}>
-                    {src}
+                {LEAD_SOURCES.map((source) => (
+                  <option key={source} value={source}>
+                    {source}
                   </option>
                 ))}
               </select>
@@ -393,7 +546,7 @@ export default function Leads() {
                 <select
                   id="filter-assigned"
                   value={assignedFilter}
-                  onChange={(e) => handleAssignedFilterChange(e.target.value)}
+                  onChange={(event) => handleAssignedFilterChange(event.target.value)}
                   className="w-full px-3 py-2.5 rounded-xl border border-line bg-surface-card text-sm text-ink-primary focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none"
                 >
                   <option value="All">All Sales Reps</option>
@@ -408,7 +561,6 @@ export default function Leads() {
           </div>
         </div>
 
-        {/* API Error Banner */}
         {errorMsg && (
           <div
             role="alert"
@@ -424,24 +576,23 @@ export default function Leads() {
           </div>
         )}
 
-        {/* Leads Data Table + Pagination */}
         <LeadsTable
-          leads={leads}
+          leads={pageLeads}
           isAdmin={isAdmin}
           loading={loading}
           currentPage={currentPage}
-          totalPages={totalPages}
+          totalPages={safeTotalPages}
           totalItems={totalItems}
           pageSize={PAGE_SIZE}
           hasActiveFilters={hasActiveFilters}
           onResetFilters={clearFilters}
           onPageChange={(nextPage) => setCurrentPage(nextPage)}
           onViewLead={(lead) => setViewingLead(mapLeadForModal(lead))}
+          onEditLead={(lead) => navigate(`/leads/edit/${lead.id}`)}
           onDeleteLead={(lead) => setDeletingLead(lead)}
         />
       </section>
 
-      {/* Quick View Modal */}
       <LeadDetailModal
         lead={viewingLead}
         open={Boolean(viewingLead)}
@@ -449,7 +600,6 @@ export default function Leads() {
         onEdit={(lead) => navigate(`/leads/edit/${lead.id}`)}
       />
 
-      {/* Delete Confirmation Modal (Admin only) */}
       <Modal
         open={Boolean(deletingLead)}
         onClose={() => {

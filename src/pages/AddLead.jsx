@@ -31,7 +31,7 @@ export default function AddLead() {
   const { showToast } = useToast();
 
   const existingLead = useMemo(
-    () => (isEditMode ? leads.find((l) => l.id === id) : null),
+    () => (isEditMode ? leads.find((lead) => lead.id === id) : null),
     [isEditMode, leads, id]
   );
 
@@ -54,6 +54,7 @@ export default function AddLead() {
 
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
+  const [saving, setSaving] = useState(false);
 
   const fieldRefs = {
     name: useRef(null),
@@ -66,23 +67,32 @@ export default function AddLead() {
 
   useEffect(() => {
     if (isEditMode || !isAdmin) return undefined;
+
     let active = true;
+
     leadsApi
       .list({ page: 1, limit: 1 })
-      .then((res) => {
+      .then((response) => {
         if (!active) return;
-        const list = Array.isArray(res.data?.assignees) ? res.data.assignees : [];
+
+        const list = Array.isArray(response.data?.assignees)
+          ? response.data.assignees
+          : [];
+
         setAssignees(list);
+
         if (list.length > 0) {
-          setForm((prev) => ({
-            ...prev,
-            assignedTo: prev.assignedTo || String(user?.id || list[0].id),
+          setForm((previous) => ({
+            ...previous,
+            assignedTo:
+              previous.assignedTo || String(user?.id || list[0].id),
           }));
         }
       })
       .catch(() => {
-        // Fallback handled by backend defaulting to current user if unassigned
+        // Backend defaults to the current user when no assignee is selected.
       });
+
     return () => {
       active = false;
     };
@@ -99,13 +109,16 @@ export default function AddLead() {
         stage: existingLead.stage || 'New',
         lostReason: existingLead.lostReason || '',
         expectedValue:
-          existingLead.expectedValue !== undefined && existingLead.expectedValue !== null
+          existingLead.expectedValue !== undefined &&
+          existingLead.expectedValue !== null
             ? String(existingLead.expectedValue)
             : '',
         followUpDate: existingLead.followUpDate || '',
-        assignedTo: existingLead.assignedTo || user?.name || SALES_REPS[0],
+        assignedTo:
+          existingLead.assignedTo || user?.name || SALES_REPS[0],
         requirement: existingLead.requirement || '',
       });
+
       setErrors({});
       setTouched({});
     } else if (!isEditMode) {
@@ -119,9 +132,12 @@ export default function AddLead() {
         lostReason: '',
         expectedValue: '',
         followUpDate: '',
-        assignedTo: isAdmin ? String(user?.id || '') : String(user?.id || ''),
+        assignedTo: isAdmin
+          ? String(user?.id || '')
+          : String(user?.id || ''),
         requirement: '',
       });
+
       setErrors({});
       setTouched({});
     }
@@ -130,9 +146,12 @@ export default function AddLead() {
   if (isEditMode && !existingLead) {
     return (
       <div className="animate-fade-in max-w-xl mx-auto mt-10 rounded-2xl border border-line bg-surface-card p-8 text-center shadow-card">
-        <h1 className="text-xl font-bold text-ink-primary">Lead Not Found</h1>
+        <h1 className="text-xl font-bold text-ink-primary">
+          Lead Not Found
+        </h1>
         <p className="text-sm text-ink-secondary mt-2">
-          The requested lead record ({id}) could not be found in the current session.
+          The requested lead record ({id}) could not be found in the current
+          session.
         </p>
         <Button onClick={() => navigate('/leads')} className="mt-5">
           <IconArrowLeft className="w-4 h-4" />
@@ -143,46 +162,72 @@ export default function AddLead() {
   }
 
   const validateField = (fieldName, values) => {
-    const val = values[fieldName];
+    const value = values[fieldName];
 
     if (fieldName === 'name') {
-      if (!String(val || '').trim()) return 'Lead name is required.';
-      if (String(val).trim().length < 2) return 'Name must be at least 2 characters.';
+      if (!String(value || '').trim()) {
+        return 'Lead name is required.';
+      }
+
+      if (String(value).trim().length < 2) {
+        return 'Name must be at least 2 characters.';
+      }
     }
 
     if (fieldName === 'phone') {
-      const cleaned = sanitizePhone(val);
-      if (!cleaned) return 'Phone number is required.';
+      const cleaned = sanitizePhone(value);
+
+      if (!cleaned) {
+        return 'Phone number is required.';
+      }
+
       if (!/^\d+$/.test(cleaned)) {
         return 'Phone number must contain digits only (spaces and dashes are removed automatically).';
       }
+
       if (cleaned.length < 10 || cleaned.length > 15) {
         return 'Phone number must be between 10 and 15 digits.';
       }
     }
 
     if (fieldName === 'email') {
-      const trimmed = String(val || '').trim();
+      const trimmed = String(value || '').trim();
+
       if (trimmed && !EMAIL_REGEX.test(trimmed)) {
         return 'Please enter a valid email address.';
       }
     }
 
     if (fieldName === 'source') {
-      if (!val) return 'Please select a lead source.';
+      if (!value) {
+        return 'Please select a lead source.';
+      }
     }
 
     if (fieldName === 'lostReason') {
-      if (values.stage === 'Lost' && !String(val || '').trim()) {
+      if (
+        values.stage === 'Lost' &&
+        !String(value || '').trim()
+      ) {
         return 'Please specify a reason when stage is marked as Lost.';
       }
     }
 
     if (fieldName === 'expectedValue') {
-      if (val !== '' && val !== null && val !== undefined) {
-        const num = Number(val);
-        if (Number.isNaN(num)) return 'Expected value must be a valid number.';
-        if (num < 0) return 'Expected value cannot be negative.';
+      if (
+        value !== '' &&
+        value !== null &&
+        value !== undefined
+      ) {
+        const number = Number(value);
+
+        if (Number.isNaN(number)) {
+          return 'Expected value must be a valid number.';
+        }
+
+        if (number < 0) {
+          return 'Expected value cannot be negative.';
+        }
       }
     }
 
@@ -190,61 +235,106 @@ export default function AddLead() {
   };
 
   const handleChange = (field, rawValue) => {
-    const nextValue = field === 'phone' ? sanitizePhone(rawValue) : rawValue;
+    const nextValue =
+      field === 'phone' ? sanitizePhone(rawValue) : rawValue;
 
-    setForm((prev) => {
+    setForm((previous) => {
       const updated = {
-        ...prev,
+        ...previous,
         [field]: nextValue,
       };
+
       if (field === 'stage' && nextValue !== 'Lost') {
         updated.lostReason = '';
       }
 
       if (errors[field]) {
-        setErrors((prevErr) => ({
-          ...prevErr,
+        setErrors((previousErrors) => ({
+          ...previousErrors,
           [field]: validateField(field, updated),
         }));
       }
-      if (field === 'stage' && nextValue !== 'Lost' && errors.lostReason) {
-        setErrors((prevErr) => ({ ...prevErr, lostReason: '' }));
+
+      if (
+        field === 'stage' &&
+        nextValue !== 'Lost' &&
+        errors.lostReason
+      ) {
+        setErrors((previousErrors) => ({
+          ...previousErrors,
+          lostReason: '',
+        }));
       }
+
       return updated;
     });
   };
 
   const handleBlur = (field) => {
-    setTouched((prev) => ({ ...prev, [field]: true }));
-    const err = validateField(field, form);
-    setErrors((prev) => ({ ...prev, [field]: err }));
+    setTouched((previous) => ({
+      ...previous,
+      [field]: true,
+    }));
+
+    const error = validateField(field, form);
+
+    setErrors((previous) => ({
+      ...previous,
+      [field]: error,
+    }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
     if (submitting) return;
-    const fieldsToCheck = ['name', 'phone', 'email', 'source', 'expectedValue', 'lostReason'];
+
+    const fieldsToCheck = [
+      'name',
+      'phone',
+      'email',
+      'source',
+      'expectedValue',
+      'lostReason',
+    ];
+
     const nextErrors = {};
     const nextTouched = {};
 
-    fieldsToCheck.forEach((f) => {
-      nextTouched[f] = true;
-      const err = validateField(f, form);
-      if (err) nextErrors[f] = err;
+    fieldsToCheck.forEach((field) => {
+      nextTouched[field] = true;
+
+      const error = validateField(field, form);
+
+      if (error) {
+        nextErrors[field] = error;
+      }
     });
 
     if (Object.keys(nextErrors).length > 0) {
-      setTouched((prev) => ({ ...prev, ...nextTouched }));
+      setTouched((previous) => ({
+        ...previous,
+        ...nextTouched,
+      }));
       setErrors(nextErrors);
-      const firstInvalid = fieldsToCheck.find((f) => nextErrors[f]);
-      if (firstInvalid && fieldRefs[firstInvalid]?.current) {
+
+      const firstInvalid = fieldsToCheck.find(
+        (field) => nextErrors[field]
+      );
+
+      if (
+        firstInvalid &&
+        fieldRefs[firstInvalid]?.current
+      ) {
         fieldRefs[firstInvalid].current.focus();
       }
+
       showToast({
         title: 'Please check the form',
         message: 'Fix the highlighted fields before saving this lead.',
         type: 'error',
       });
+
       return;
     }
 
@@ -256,23 +346,37 @@ export default function AddLead() {
         company: form.company.trim(),
         source: form.source,
         stage: form.stage,
-        lostReason: form.stage === 'Lost' ? form.lostReason.trim() : '',
-        expectedValue: form.expectedValue === '' ? 0 : Number(form.expectedValue),
+        lostReason:
+          form.stage === 'Lost'
+            ? form.lostReason.trim()
+            : '',
+        expectedValue:
+          form.expectedValue === ''
+            ? 0
+            : Number(form.expectedValue),
         followUpDate: form.followUpDate,
-        assignedTo: isAdmin ? form.assignedTo : existingLead?.assignedTo || user?.name || SALES_REPS[0],
+        assignedTo: isAdmin
+          ? form.assignedTo
+          : existingLead?.assignedTo ||
+            user?.name ||
+            SALES_REPS[0],
         requirement: form.requirement.trim(),
       };
+
       updateLead(id, payload);
+
       showToast({
         title: 'Lead updated',
         message: `${payload.name} has been saved successfully.`,
         type: 'success',
       });
+
       navigate(`/leads/${id}`);
       return;
     }
 
     setSubmitting(true);
+
     try {
       const apiPayload = {
         name: form.name.trim(),
@@ -286,21 +390,27 @@ export default function AddLead() {
             ? Number(form.assignedTo)
             : null
           : user?.id
-          ? Number(user.id)
-          : null,
+            ? Number(user.id)
+            : null,
         follow_up_at: form.followUpDate || null,
       };
+
       await leadsApi.create(apiPayload);
+
       showToast({
         title: 'Lead saved',
         message: `${apiPayload.name} has been saved to the database.`,
         type: 'success',
       });
+
       navigate('/leads');
-    } catch (err) {
+    } catch (error) {
       showToast({
         title: 'Failed to save lead',
-        message: getApiErrorMessage(err, 'Could not save the lead to the server.'),
+        message: getApiErrorMessage(
+          error,
+          'Could not save the lead to the server.'
+        ),
         type: 'error',
       });
     } finally {
@@ -313,7 +423,11 @@ export default function AddLead() {
       <PageHeader
         backLabel="Back to Leads List"
         onBack={() => navigate('/leads')}
-        title={isEditMode ? `Edit Lead — ${existingLead.name}` : 'Add New Lead'}
+        title={
+          isEditMode
+            ? `Edit Lead — ${existingLead.name}`
+            : 'Add New Lead'
+        }
         subtitle={
           isEditMode
             ? 'Update enquiry details, stage progress, or next follow-up date.'
@@ -331,6 +445,7 @@ export default function AddLead() {
             <h2 className="text-sm font-bold text-ink-primary pb-2 border-b border-line mb-4">
               Contact & Organization Details
             </h2>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <Input
                 ref={fieldRefs.name}
@@ -340,7 +455,9 @@ export default function AddLead() {
                 label="Name"
                 required
                 value={form.name}
-                onChange={(e) => handleChange('name', e.target.value)}
+                onChange={(event) =>
+                  handleChange('name', event.target.value)
+                }
                 onBlur={() => handleBlur('name')}
                 error={touched.name ? errors.name : ''}
                 placeholder="e.g., Rohan Deshmukh"
@@ -355,7 +472,9 @@ export default function AddLead() {
                 label="Phone"
                 required
                 value={form.phone}
-                onChange={(e) => handleChange('phone', e.target.value)}
+                onChange={(event) =>
+                  handleChange('phone', event.target.value)
+                }
                 onBlur={() => handleBlur('phone')}
                 error={touched.phone ? errors.phone : ''}
                 helperText="10–15 digits. Spaces and dashes are removed automatically."
@@ -370,7 +489,9 @@ export default function AddLead() {
                 spellCheck={false}
                 label="Email"
                 value={form.email}
-                onChange={(e) => handleChange('email', e.target.value)}
+                onChange={(event) =>
+                  handleChange('email', event.target.value)
+                }
                 onBlur={() => handleBlur('email')}
                 error={touched.email ? errors.email : ''}
                 placeholder="name@company.com"
@@ -382,7 +503,9 @@ export default function AddLead() {
                 type="text"
                 label="Company"
                 value={form.company}
-                onChange={(e) => handleChange('company', e.target.value)}
+                onChange={(event) =>
+                  handleChange('company', event.target.value)
+                }
                 placeholder="e.g., FinBridge Technologies"
               />
             </div>
@@ -392,6 +515,7 @@ export default function AddLead() {
             <h2 className="text-sm font-bold text-ink-primary pb-2 border-b border-line mb-4">
               Pipeline & Deal Information
             </h2>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <Dropdown
                 ref={fieldRefs.source}
@@ -402,7 +526,9 @@ export default function AddLead() {
                 placeholder="Select source..."
                 options={LEAD_SOURCES}
                 value={form.source}
-                onChange={(e) => handleChange('source', e.target.value)}
+                onChange={(event) =>
+                  handleChange('source', event.target.value)
+                }
                 onBlur={() => handleBlur('source')}
                 error={touched.source ? errors.source : ''}
               />
@@ -413,7 +539,9 @@ export default function AddLead() {
                 label="Stage"
                 options={LEAD_STAGES}
                 value={form.stage}
-                onChange={(e) => handleChange('stage', e.target.value)}
+                onChange={(event) =>
+                  handleChange('stage', event.target.value)
+                }
               />
 
               {form.stage === 'Lost' && (
@@ -427,9 +555,18 @@ export default function AddLead() {
                     placeholder="Select lost reason..."
                     options={LOST_REASONS}
                     value={form.lostReason}
-                    onChange={(e) => handleChange('lostReason', e.target.value)}
+                    onChange={(event) =>
+                      handleChange(
+                        'lostReason',
+                        event.target.value
+                      )
+                    }
                     onBlur={() => handleBlur('lostReason')}
-                    error={touched.lostReason ? errors.lostReason : ''}
+                    error={
+                      touched.lostReason
+                        ? errors.lostReason
+                        : ''
+                    }
                   />
                 </div>
               )}
@@ -444,9 +581,18 @@ export default function AddLead() {
                 label="Expected Value (INR)"
                 prefix="₹"
                 value={form.expectedValue}
-                onChange={(e) => handleChange('expectedValue', e.target.value)}
+                onChange={(event) =>
+                  handleChange(
+                    'expectedValue',
+                    event.target.value
+                  )
+                }
                 onBlur={() => handleBlur('expectedValue')}
-                error={touched.expectedValue ? errors.expectedValue : ''}
+                error={
+                  touched.expectedValue
+                    ? errors.expectedValue
+                    : ''
+                }
                 placeholder="250000"
               />
 
@@ -456,7 +602,12 @@ export default function AddLead() {
                 type="date"
                 label="Next Follow-up Date"
                 value={form.followUpDate}
-                onChange={(e) => handleChange('followUpDate', e.target.value)}
+                onChange={(event) =>
+                  handleChange(
+                    'followUpDate',
+                    event.target.value
+                  )
+                }
               />
 
               {isAdmin ? (
@@ -469,29 +620,44 @@ export default function AddLead() {
                       isEditMode
                         ? SALES_REPS
                         : assignees.length > 0
-                        ? assignees.map((rep) => ({
-                            value: String(rep.id),
-                            label: `${rep.name} (${rep.role})`,
-                          }))
-                        : user?.id
-                        ? [{ value: String(user.id), label: user.name }]
-                        : []
+                          ? assignees.map((representative) => ({
+                              value: String(representative.id),
+                              label: `${representative.name} (${representative.role})`,
+                            }))
+                          : user?.id
+                            ? [
+                                {
+                                  value: String(user.id),
+                                  label: user.name,
+                                },
+                              ]
+                            : []
                     }
                     value={form.assignedTo}
-                    onChange={(e) => handleChange('assignedTo', e.target.value)}
+                    onChange={(event) =>
+                      handleChange(
+                        'assignedTo',
+                        event.target.value
+                      )
+                    }
                   />
                 </div>
               ) : (
                 <div className="sm:col-span-2 rounded-xl border border-line bg-surface-muted/40 px-4 py-3 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-ink-secondary">Assigned Sales Representative</span>
+                  <span className="font-semibold text-ink-secondary">
+                    Assigned Sales Representative
+                  </span>
                   <span className="font-bold text-brand-primary">
                     {user?.name || 'Sales User'} (Auto-assigned)
                   </span>
                 </div>
               )}
 
-              <div className="sm:col-span-2">
-                <label htmlFor="lead-requirement" className="block text-xs font-semibold text-ink-primary mb-1.5">
+              <div class="sm:col-span-2">
+                <label
+                  htmlFor="lead-requirement"
+                  className="block text-xs font-semibold text-ink-primary mb-1.5"
+                >
                   Requirement
                 </label>
                 <textarea
@@ -499,7 +665,12 @@ export default function AddLead() {
                   name="requirement"
                   rows={4}
                   value={form.requirement}
-                  onChange={(e) => handleChange('requirement', e.target.value)}
+                  onChange={(event) =>
+                    handleChange(
+                      'requirement',
+                      event.target.value
+                    )
+                  }
                   placeholder="Describe client requirements, seat count, timeline, or special notes..."
                   className="w-full px-3.5 py-2.5 rounded-xl border border-line-strong bg-surface-card text-sm text-ink-primary placeholder:text-ink-muted focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none resize-y min-h-[104px]"
                 />
@@ -511,13 +682,24 @@ export default function AddLead() {
         <div className="px-6 sm:px-8 py-4 bg-surface-muted/40 border-t border-line flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3">
           <Button
             variant="secondary"
-            onClick={() => navigate(isEditMode ? `/leads/${id}` : '/leads')}
+            onClick={() =>
+              navigate(
+                isEditMode ? `/leads/${id}` : '/leads'
+              )
+            }
           >
             Cancel
           </Button>
+
           <Button type="submit" disabled={submitting}>
             <IconCheckCircle className="w-4 h-4" />
-            <span>{submitting ? 'Saving...' : isEditMode ? 'Save Changes' : 'Save Lead'}</span>
+            <span>
+              {submitting
+                ? 'Saving...'
+                : isEditMode
+                  ? 'Save Changes'
+                  : 'Save Lead'}
+            </span>
           </Button>
         </div>
       </form>

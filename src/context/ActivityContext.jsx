@@ -36,19 +36,24 @@ export function ActivityProvider({ children }) {
     }
   }, [activities]);
 
-  const recordActivity = useCallback(({ leadId, action, description, user = 'Admin' }) => {
-    if (!leadId || !description) return null;
-    const entry = {
-      id: `ACT-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      leadId,
-      action: action || 'Lead Updated',
-      description,
-      user: user || 'Admin',
-      createdAt: new Date().toISOString(),
-    };
-    setActivities((prev) => [entry, ...prev]);
-    return entry;
-  }, []);
+  const recordActivity = useCallback(
+    ({ leadId, action, description, user = 'Admin', oldValue = null, newValue = null }) => {
+      if (!leadId || !description) return null;
+      const entry = {
+        id: `ACT-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        leadId,
+        action: action || 'Lead Updated',
+        description,
+        user: user || 'Admin',
+        oldValue,
+        newValue,
+        createdAt: new Date().toISOString(),
+      };
+      setActivities((prev) => [entry, ...prev]);
+      return entry;
+    },
+    []
+  );
 
   const getActivitiesByLeadId = useCallback(
     (leadId, leadFallback = null) => {

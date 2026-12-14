@@ -1,6 +1,6 @@
 import React from 'react';
 
-export default function BrandLogo({ compact = false, size = 'md' }) {
+export default function BrandLogo({ compact = false, size = 'md', light = false }) {
   const iconSize = size === 'lg' ? 'w-10 h-10 rounded-xl' : 'w-9 h-9 rounded-xl';
   const textSize = size === 'lg' ? 'text-xl' : 'text-lg';
 
@@ -22,10 +22,10 @@ export default function BrandLogo({ compact = false, size = 'md' }) {
       </div>
       {!compact && (
         <div className="leading-tight">
-          <span className={`${textSize} font-bold tracking-tight text-ink-primary`}>
+          <span className={`${textSize} font-bold tracking-tight ${light ? 'text-white' : 'text-ink-primary'}`}>
             Pulse<span className="text-brand-primary">CRM</span>
           </span>
-          <span className="block text-[10px] font-medium tracking-wider uppercase text-ink-muted">
+          <span className={`block text-[10px] font-medium tracking-wider uppercase ${light ? 'text-white/55' : 'text-ink-muted'}`}>
             Sales Workspace
           </span>
         </div>

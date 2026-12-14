@@ -1,41 +1,67 @@
+
+"""FastAPI application entry point for the Lead CRM backend."""
+
 from contextlib import asynccontextmanager
+from typing import AsyncIterator, Dict
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.router import api_router
 from app.core.config import get_settings
-from app.database import Base, engine
-from app.models import lead as _lead_model  # noqa: F401 - register `leads` table
-from app.models import note as _note_model  # noqa: F401 - register `notes` table
-from app.models import user as _user_model  # noqa: F401 - register `users` table
-from app.routers import auth, followups, leads, notes
-
-
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    """Ensure SQLite database tables exist on startup."""
-    Base.metadata.create_all(bind=engine)
-    yield
+from app.database.connection import init_db
 
 
 settings = get_settings()
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Initialize database tables on application startup."""
+    init_db()
+    yield
+
+
 app = FastAPI(
-    title="PulseCRM API",
-    description="PulseCRM backend API (Authentication, Leads List, Notes, and Follow-ups).",
-    version="1.0.0",
+    title=settings.APP_NAME,
+    version=settings.APP_VERSION,
+    description=(
+        "Lead CRM backend API supporting Authentication, Lead Management, "
+        "Lead Detail & Editing, Activity History, Pipeline Board, Dashboard, "
+        "Notes, Follow-ups, and CSV Export with JWT role-based access control."
+    ),
+    docs_url="/docs",
+    redoc_url="/redoc",
+    openapi_url="/openapi.json",
     lifespan=lifespan,
 )
 
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
-app.include_router(auth.router)
-app.include_router(leads.router)
-app.include_router(notes.router)
-app.include_router(followups.router)
+
+app.include_router(api_router, prefix="/api/v1")
+
+
+@app.get("/", tags=["Health"], summary="API Root")
+def root() -> Dict[str, str]:
+    """Basic root endpoint pointing developers to Swagger and ReDoc."""
+    return {
+        "message": "Lead CRM API is running.",
+        "docs": "/docs",
+        "redoc": "/redoc",
+        "health": "/health",
+    }
+
+
+@app.get("/health", tags=["Health"], summary="Health Check")
+def health_check() -> Dict[str, str]:
+    """Verify the backend service is alive and accepting requests."""
+    return {"status": "ok"}

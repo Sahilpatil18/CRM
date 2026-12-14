@@ -143,6 +143,14 @@ dialog[open] > .dialog-panel {
   transition: background-color 260ms ease, border-color 260ms ease, color 260ms ease, box-shadow 260ms ease;
 }
 
+.dashboard-main {
+  background: linear-gradient(135deg, #f8faff 0%, #eef2ff 50%, #f5f3ff 100%);
+}
+
+:root[data-theme='dark'] .dashboard-main {
+  background: var(--color-bg);
+}
+
 /* Subtle interactive button press */
 .btn-press:active:not(:disabled) {
   transform: scale(0.97);

@@ -31,7 +31,7 @@ export default function SearchBar({
           enterKeyHint="search"
           spellCheck={false}
           autoComplete="off"
-          className="w-full pl-10 pr-9 py-2.5 text-sm rounded-xl border border-line bg-surface-card text-ink-primary placeholder:text-ink-muted focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none shadow-sm"
+          className="w-full pl-10 pr-9 py-2.5 text-sm rounded-xl border border-[#D9E2F0] dark:border-line bg-surface-card text-ink-primary placeholder:text-ink-muted focus:border-brand-primary focus:ring-2 focus:ring-[#4F83CC]/20 focus:outline-none shadow-sm"
         />
         {value && (
           <button
